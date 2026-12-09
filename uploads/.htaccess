@@ -1,6 +1,4 @@
-# ห้ามรันสคริปต์ในโฟลเดอร์อัปโหลด
-php_flag engine off
-RemoveHandler .php .phtml .php3 .php5
+# ห้ามรันหรือเข้าถึงไฟล์สคริปต์ในโฟลเดอร์อัปโหลด (รองรับทั้ง XAMPP และ Plesk PHP-FPM)
 <FilesMatch "\.(php|phtml|php3|php5|phar)$">
   Require all denied
 </FilesMatch>
