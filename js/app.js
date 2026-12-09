@@ -204,7 +204,7 @@ function vLogin(tab = 'user') {
   if (me) { afterLogin(); return; }
   view(`<div class="login">
     <div class="login-head"><div class="logo-mark">${ICON.trophy}</div>
-      <h1>Deeองครักษ์</h1><p class="muted">ระบบบันทึกและสะสมดาวความดี</p></div>
+      <h1>OKRC D-ZONE</h1><p class="muted">ระบบบันทึกและสะสมดาวความดี</p></div>
     <div class="card">
       <div class="tabs seg">
         <button type="button" data-t="user" class="${tab === 'user' ? 'on' : ''}">ผู้ใช้งาน</button>
@@ -253,7 +253,7 @@ async function vHome() {
   const d = await api('board');
   const topName = d.board[0] ? fullName(d.board[0].prefix, d.board[0].name) : '-';
   view(`<section class="hero">
-      <h1>Deeองครักษ์</h1>
+      <h1>OKRC D-ZONE</h1>
       <p>ระบบบันทึกกิจกรรมความดีและสะสมดาว</p>
       ${me.role === 'admin'
         ? '<a class="btn accent" href="#/admin">ตรวจสอบรายการ</a>'
