@@ -24,7 +24,8 @@ const ICON = {
   list:   svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/>'),
   user:   svg('<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>'),
-  cert:   svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/><circle cx="15" cy="16" r="2"/>')
+  cert:   svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/><circle cx="15" cy="16" r="2"/>'),
+  qr:     svg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/>')
 };
 
 async function api(action, {method='GET', json, form, query=''} = {}) {
@@ -676,14 +677,14 @@ async function vHome() {
       <div class="home-actions">
         ${isAdmin ? `
           <a class="qa-btn" href="#/admin"><span class="qa-ico c1">${ICON.shield}</span>ตรวจรายการ</a>
-          <a class="qa-btn" href="#/board"><span class="qa-ico c3">${ICON.trophy}</span>อันดับ</a>
-          <a class="qa-btn" href="#/profile"><span class="qa-ico c4">${ICON.user}</span>โปรไฟล์</a>
           <button type="button" class="qa-btn" id="home-sp-mgr"><span class="qa-ico c2">${ICON.pen}</span>กิจกรรมพิเศษ</button>
+          <a class="qa-btn" href="#/scan"><span class="qa-ico c4">${ICON.qr}</span>สแกนตรวจ</a>
+          <a class="qa-btn" href="#/board"><span class="qa-ico c3">${ICON.trophy}</span>อันดับ</a>
         ` : `
           <a class="qa-btn" href="#/mine"><span class="qa-ico c2">${ICON.list}</span>ประวัติ</a>
           <a class="qa-btn" href="#/certs"><span class="qa-ico c1">${ICON.trophy}</span>เกียรติบัตร</a>
           <button type="button" class="qa-btn" id="home-cert"><span class="qa-ico c3">${ICON.cert}</span>ใบรับรอง</button>
-          <a class="qa-btn" href="#/board"><span class="qa-ico c4">${ICON.pen}</span>อันดับ</a>
+          <a class="qa-btn" href="#/scan"><span class="qa-ico c4">${ICON.qr}</span>สแกน</a>
         `}
       </div>
     </section>
@@ -1538,9 +1539,125 @@ async function vVerify(qs) {
   }
 }
 
+/* ---------- QR Scanner (Camera + Image File) ---------- */
+let scanStream = null, scanTimer = 0;
+function stopScanner() {
+  if (scanTimer) { cancelAnimationFrame(scanTimer); scanTimer = 0; }
+  if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+}
+function handleScannedText(txt) {
+  const m = String(txt || '').match(/#\/verify\?[^\s]+/);
+  if (!m) {
+    toast('QR Code นี้ไม่ใช่ใบรับรองหรือเกียรติบัตรของ OKRC D-ZONE');
+    return false;
+  }
+  stopScanner();
+  location.hash = m[0];
+  return true;
+}
+function decodeQrFromCanvas(ctx, w, h) {
+  if (!window.jsQR) return null;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const res = window.jsQR(imgData.data, w, h, {inversionAttempts: 'dontInvert'});
+  return res ? res.data : null;
+}
+function vScan() {
+  stopScanner();
+  view(`<div class="scan-wrap">
+    <h2>สแกน QR Code ตรวจสอบ</h2>
+    <div class="card">
+      <div class="scan-video-box" id="svbox" hidden>
+        <video id="svid" playsinline muted></video>
+        <div class="scan-frame"></div>
+      </div>
+      <p class="muted" id="sstat" style="margin-bottom:14px">สแกน QR Code บนหนังสือรับรองหรือเกียรติบัตรเพื่อตรวจสอบข้อมูลจริงจากระบบ</p>
+      <div style="display:grid;gap:10px">
+        <button type="button" class="btn" id="s-cam">เปิดกล้องสแกน QR Code</button>
+        <button type="button" class="btn ghost" id="s-stop" hidden>ปิดกล้อง</button>
+        <input type="file" id="s-file" accept="image/*" hidden>
+        <button type="button" class="btn ghost" id="s-pick">เลือกรูปภาพที่มี QR Code</button>
+      </div>
+    </div>
+  </div>`);
+
+  const camBtn = $('#s-cam'), stopBtn = $('#s-stop'), box = $('#svbox'), vid = $('#svid'), stat = $('#sstat');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+
+  const tick = () => {
+    if (!scanStream) return;
+    if (vid.readyState === vid.HAVE_ENOUGH_DATA && vid.videoWidth > 0) {
+      const scale = Math.min(1, 640 / Math.max(vid.videoWidth, vid.videoHeight));
+      const w = Math.round(vid.videoWidth * scale), h = Math.round(vid.videoHeight * scale);
+      canvas.width = w; canvas.height = h;
+      ctx.drawImage(vid, 0, 0, w, h);
+      const data = decodeQrFromCanvas(ctx, w, h);
+      if (data && handleScannedText(data)) return;
+    }
+    scanTimer = requestAnimationFrame(tick);
+  };
+
+  camBtn.onclick = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง กรุณาใช้ปุ่มเลือกรูปภาพแทน');
+      return;
+    }
+    try {
+      scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false});
+      vid.srcObject = scanStream;
+      await vid.play();
+      box.hidden = false;
+      camBtn.hidden = true;
+      stopBtn.hidden = false;
+      stat.textContent = 'นำกล้องส่องไปที่ QR Code บนใบรับรองหรือเกียรติบัตร';
+      scanTimer = requestAnimationFrame(tick);
+    } catch (_) {
+      toast('ไม่สามารถเปิดกล้องได้ (กรุณาอนุญาตสิทธิ์กล้อง หรือใช้ปุ่มเลือกรูปภาพ)');
+    }
+  };
+  stopBtn.onclick = () => {
+    stopScanner();
+    box.hidden = true;
+    camBtn.hidden = false;
+    stopBtn.hidden = true;
+    stat.textContent = 'สแกน QR Code บนหนังสือรับรองหรือเกียรติบัตรเพื่อตรวจสอบข้อมูลจริงจากระบบ';
+  };
+
+  $('#s-pick').onclick = () => $('#s-file').click();
+  $('#s-file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const img = await loadImg(f);
+      const sw = img.width, sh = img.height;
+      // 1) Try bottom-right quadrant first (exact location of QR on OKRC certificates)
+      const qx = Math.floor(sw * 0.55), qy = Math.floor(sh * 0.55);
+      const qw = sw - qx, qh = sh - qy;
+      canvas.width = qw; canvas.height = qh;
+      ctx.drawImage(img, qx, qy, qw, qh, 0, 0, qw, qh);
+      let found = decodeQrFromCanvas(ctx, qw, qh);
+      // 2) Fallback to full image (scaled cleanly if huge)
+      if (!found) {
+        const sc = Math.min(1, 1200 / Math.max(sw, sh));
+        const fw = Math.round(sw * sc), fh = Math.round(sh * sc);
+        canvas.width = fw; canvas.height = fh;
+        ctx.drawImage(img, 0, 0, fw, fh);
+        found = decodeQrFromCanvas(ctx, fw, fh);
+      }
+      if (img.close) img.close();
+      if (found) handleScannedText(found);
+      else toast('ไม่พบ QR Code ในภาพที่เลือก กรุณาลองใหม่อีกครั้ง');
+    } catch (err) {
+      toast(err.message || 'ไม่สามารถอ่านรูปภาพได้');
+    }
+    e.target.value = '';
+  };
+}
+
 /* ---------- Router ---------- */
-const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/certs': vCerts, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
+const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/certs': vCerts, '#/scan': vScan, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
 async function route() {
+  stopScanner();
   markActive();
   const rawHash = location.hash || '#/';
   if (rawHash.startsWith('#/verify')) {
