@@ -7,7 +7,7 @@ const STATUS = {pending:'รอการตรวจสอบ', approved:'อน
 const PREFIXES = ['นาย', 'นางสาว', 'นาง'];
 const LEVELS = ['ปวช.1', 'ปวช.2', 'ปวช.3', 'ปวส.1', 'ปวส.2'];
 
-let me = null, cfg = {client_id:'', max_score:10};
+let me = null, cfg = {client_id:''};
 
 const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const ICON = {
@@ -130,7 +130,7 @@ async function onCredential(resp) {
   try {
     const d = await api('login', {json:{credential: resp.credential}});
     me = d.user;
-    if (me.role !== 'admin' && !Number(me.profile_completed)) {
+    if (needsProfile()) {
       toast('กรุณากรอกข้อมูลส่วนตัวให้ครบถ้วน');
     } else {
       toast('ยินดีต้อนรับ ' + fullName(me.prefix, me.name));
@@ -192,12 +192,12 @@ function markActive() {
 const view = (html) => { $('#view').innerHTML = html; window.scrollTo(0, 0); };
 const loading = () => view('<div class="spinner"></div>');
 
-/* หน้าเข้าสู่ระบบ (หน้าแรกเมื่อยังไม่ล็อกอิน) */
+/* หน้าเข้าสู่ระบบ */
 function vLogin(tab = 'user') {
   if (me) { afterLogin(); return; }
   view(`<div class="login">
     <div class="login-head"><div class="logo-mark">${ICON.trophy}</div>
-      <h1>Deeองครักษ์</h1><p class="muted">ระบบบันทึกและสะสมคะแนนความดี</p></div>
+      <h1>Deeองครักษ์</h1><p class="muted">ระบบบันทึกและสะสมดาวความดี</p></div>
     <div class="card">
       <div class="tabs seg">
         <button type="button" data-t="user" class="${tab === 'user' ? 'on' : ''}">ผู้ใช้งาน</button>
@@ -231,13 +231,13 @@ function vLogin(tab = 'user') {
 }
 
 function boardHtml(rows) {
-  if (!rows.length) return '<div class="empty">ยังไม่มีข้อมูลคะแนน</div>';
+  if (!rows.length) return '<div class="empty">ยังไม่มีข้อมูลดาวสะสม</div>';
   return rows.map((r, i) => {
     const sub = [r.class_level, r.department].filter(Boolean).join(' · ');
     return `<div class="rank"><div class="no">${i + 1}</div>
       ${r.photo ? `<img class="avatar" src="${esc(r.photo)}" alt="" referrerpolicy="no-referrer">` : ''}
       <div class="name">${esc(fullName(r.prefix, r.name))}${sub ? `<span class="rank-meta">${esc(sub)}</span>` : ''}</div>
-      <div class="score">${esc(r.total_score)} คะแนน</div></div>`;
+      <div class="score">★ ${esc(r.total_score)} ดาว</div></div>`;
   }).join('');
 }
 
@@ -247,7 +247,7 @@ async function vHome() {
   const topName = d.board[0] ? fullName(d.board[0].prefix, d.board[0].name) : '-';
   view(`<section class="hero">
       <h1>Deeองครักษ์</h1>
-      <p>ระบบบันทึกกิจกรรมความดีและสะสมคะแนน</p>
+      <p>ระบบบันทึกกิจกรรมความดีและสะสมดาว</p>
       ${me.role === 'admin'
         ? '<a class="btn accent" href="#/admin">ตรวจสอบรายการ</a>'
         : '<a class="btn accent" href="#/submit">บันทึกความดี</a>'}
@@ -255,9 +255,9 @@ async function vHome() {
     <div class="stats">
       <div class="stat"><b>${esc(d.stats.users)}</b>ผู้ใช้งานทั้งหมด</div>
       <div class="stat"><b>${esc(d.stats.deeds)}</b>รายการที่อนุมัติแล้ว</div>
-      <div class="stat stat-wide"><b>${esc(topName)}</b>คะแนนสูงสุด</div>
+      <div class="stat stat-wide"><b>${esc(topName)}</b>ดาวสะสมสูงสุด</div>
     </div>
-    <div class="card"><h2>อันดับคะแนนสูงสุด 10 อันดับแรก</h2>${boardHtml(d.board.slice(0, 10))}
+    <div class="card"><h2>อันดับดาวสะสมสูงสุด 10 อันดับแรก</h2>${boardHtml(d.board.slice(0, 10))}
       <p style="margin-top:12px"><a href="#/board">ดูอันดับทั้งหมด →</a></p></div>`);
 }
 
@@ -265,7 +265,7 @@ async function vBoard() {
   loading();
   const draw = async (period) => {
     const d = await api('board', {query: '&period=' + period});
-    view(`<h2>อันดับคะแนนความดี</h2>
+    view(`<h2>อันดับดาวความดี</h2>
       <div class="tabs"><button data-p="all" class="${period === 'all' ? 'on' : ''}">รวมทั้งหมด</button>
       <button data-p="month" class="${period === 'month' ? 'on' : ''}">ประจำเดือนนี้</button></div>
       <div class="card">${boardHtml(d.board)}</div>`);
@@ -274,19 +274,36 @@ async function vBoard() {
   draw('all');
 }
 
-function vSubmit() {
+async function vSubmit() {
   if (me.role === 'admin') { location.hash = '#/admin'; return; }
+  loading();
+  const td = await api('topics');
+  const topics = td.topics || [];
+  const specials = topics.filter((t) => Number(t.is_special) === 1);
+  const regulars = topics.filter((t) => Number(t.is_special) === 0);
+
   const now = new Date();
   const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const dKey = 'dss_draft_submit_' + me.id;
   const bKey = 'submit_' + me.id;
   const saved = draftJson.get(dKey) || {};
+  const initTopicId = String(saved.topic_id || '');
   const initDate = (saved.done_date && saved.done_date <= today) ? saved.done_date : today;
   let compressedImg = null;
+
+  const optHtml = (list) => list.map((t) =>
+    `<option value="${t.id}" data-stars="${t.stars}" data-special="${t.is_special}"${String(t.id) === initTopicId ? ' selected' : ''}>${esc(t.title)} (★ ${t.stars} ดาว)</option>`
+  ).join('');
+
   view(`<h2>บันทึกความดี</h2>
     <form class="card" id="f">
-      <label for="title">หัวข้อกิจกรรม</label>
-      <input id="title" name="title" maxlength="120" value="${esc(saved.title || '')}" required>
+      <label for="topic">หัวข้อการทำความดี</label>
+      <select id="topic" name="topic_id" required>
+        <option value="">-- เลือกหัวข้อการทำความดี --</option>
+        ${specials.length ? `<optgroup label="★ กิจกรรมพิเศษ">${optHtml(specials)}</optgroup>` : ''}
+        ${regulars.length ? `<optgroup label="หัวข้อการทำความดีทั่วไป">${optHtml(regulars)}</optgroup>` : ''}
+      </select>
+      <div id="star-info"></div>
       <label for="detail">รายละเอียด</label>
       <textarea id="detail" name="detail" maxlength="2000" required>${esc(saved.detail || '')}</textarea>
       <label for="d">วันที่ดำเนินการ</label>
@@ -301,16 +318,29 @@ function vSubmit() {
       </p>
     </form>`);
 
+  const updateStarInfo = () => {
+    const sel = $('#topic'), opt = sel.options[sel.selectedIndex];
+    const info = $('#star-info');
+    if (opt && opt.value) {
+      const sp = Number(opt.dataset.special) === 1;
+      info.innerHTML = `<span class="star-pill">★ ${sp ? 'กิจกรรมพิเศษ · ' : ''}รับ ${esc(opt.dataset.stars)} ดาวเมื่ออนุมัติ</span>`;
+    } else {
+      info.innerHTML = '';
+    }
+  };
   const updateClr = () => {
-    const has = Boolean($('#title').value || $('#detail').value || compressedImg);
+    const has = Boolean($('#topic').value || $('#detail').value || compressedImg);
     const clr = $('#clr'); if (clr) clr.hidden = !has;
   };
   const saveFields = () => {
-    draftJson.set(dKey, {title: $('#title').value, detail: $('#detail').value, done_date: $('#d').value});
+    draftJson.set(dKey, {topic_id: $('#topic').value, detail: $('#detail').value, done_date: $('#d').value});
+    updateStarInfo();
     updateClr();
   };
-  ['#title', '#detail', '#d'].forEach((s) => $(s).addEventListener('input', saveFields));
+  $('#topic').addEventListener('change', saveFields);
+  $('#detail').addEventListener('input', saveFields);
   $('#d').addEventListener('change', saveFields);
+  updateStarInfo();
   updateClr();
 
   draftBlob.get(bKey).then((blob) => {
@@ -332,7 +362,7 @@ function vSubmit() {
     updateClr();
   };
   $('#clr').onclick = () => {
-    $('#title').value = '';
+    $('#topic').value = '';
     $('#detail').value = '';
     $('#d').value = today;
     $('#img').value = '';
@@ -341,6 +371,7 @@ function vSubmit() {
     $('#rmimg-wrap').hidden = true;
     draftJson.del(dKey);
     draftBlob.del(bKey);
+    updateStarInfo();
     updateClr();
   };
   $('#img').onchange = async (e) => {
@@ -366,7 +397,7 @@ function vSubmit() {
     const btn = $('#go'); btn.disabled = true;
     try {
       const fd = new FormData();
-      fd.append('title', $('#title').value);
+      fd.append('topic_id', $('#topic').value);
       fd.append('detail', $('#detail').value);
       fd.append('done_date', $('#d').value);
       if (compressedImg) fd.append('image', compressedImg, 'photo.jpg');
@@ -379,6 +410,8 @@ function vSubmit() {
 }
 
 function deedCard(d, admin) {
+  const stars = Math.max(1, Number(d.expected_stars || d.score || 1));
+  const isSpecial = Number(d.is_special) === 1 || stars > 1;
   const reporter = admin ? [
     fullName(d.user_prefix, d.user_name),
     d.student_id ? `รหัส ${d.student_id}` : '',
@@ -386,16 +419,18 @@ function deedCard(d, admin) {
     d.phone ? `โทร ${d.phone}` : ''
   ].filter(Boolean).join(' · ') : '';
   return `<div class="card deed" data-id="${d.id}">
-    <div class="deed-head"><h3>${esc(d.title)}</h3><span class="badge ${d.status}">${STATUS[d.status]}</span></div>
+    <div class="deed-head">
+      <h3>${esc(d.title)}${isSpecial ? ' <span class="badge special">★ กิจกรรมพิเศษ</span>' : ''}</h3>
+      <span class="badge ${d.status}">${STATUS[d.status]}</span>
+    </div>
     <div class="muted">${reporter ? esc(reporter) + ' · ' : ''}วันที่ ${fmtDate(d.done_date)}</div>
     <p style="white-space:pre-wrap">${esc(d.detail)}</p>
     ${d.image ? `<a href="uploads/${esc(d.image)}" target="_blank" rel="noopener"><img class="pic" loading="lazy" src="uploads/${esc(d.image)}" alt="ภาพหลักฐาน"></a>` : ''}
-    ${d.status === 'approved' ? `<div class="score">${d.score} คะแนน</div>` : ''}
+    ${d.status === 'approved' ? `<div class="score">★ ได้รับ ${d.score} ดาว</div>` : (d.status === 'pending' ? `<div class="muted">★ ${stars} ดาวเมื่ออนุมัติ</div>` : '')}
     ${d.admin_comment ? `<div class="comment">หมายเหตุ: ${esc(d.admin_comment)}</div>` : ''}
     ${admin ? `<div class="review">
-        <input type="number" min="1" max="${cfg.max_score}" value="${d.score || ''}" placeholder="คะแนน" aria-label="คะแนน">
-        <input type="text" maxlength="300" value="${esc(d.admin_comment)}" placeholder="หมายเหตุ">
-        <button class="btn small" data-act="approved">อนุมัติ</button>
+        <input type="text" maxlength="300" value="${esc(d.admin_comment)}" placeholder="หมายเหตุ (ถ้ามี)">
+        <button class="btn small" data-act="approved">อนุมัติ (★ +${stars})</button>
         <button class="btn small bad" data-act="rejected">ไม่อนุมัติ</button></div>`
       : (d.status === 'pending' ? '<div><button class="btn ghost small" data-del>ลบรายการ</button></div>' : '')}
   </div>`;
@@ -406,7 +441,7 @@ async function vMine() {
   loading();
   const d = await api('mine');
   view(`<h2>ประวัติการบันทึกความดี</h2>
-    <div class="stats"><div class="stat"><b>${esc(d.user.total_score)}</b>คะแนนสะสม</div>
+    <div class="stats"><div class="stat"><b>★ ${esc(d.user.total_score)}</b>ดาวสะสมทั้งหมด</div>
     <div class="stat"><b>${d.deeds.filter((x) => x.status === 'approved').length}</b>รายการที่อนุมัติแล้ว</div></div>
     ${d.deeds.length ? d.deeds.map((x) => deedCard(x, false)).join('') : '<div class="card empty">ยังไม่มีรายการบันทึกความดี <a href="#/submit">บันทึกความดี</a></div>'}`);
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
@@ -579,24 +614,149 @@ function vProfile() {
   $('#logout').onclick = logout;
 }
 
-async function vAdmin() {
+async function vAdmin(mode = 'review') {
   if (me.role !== 'admin') return view('<div class="card empty">ไม่มีสิทธิ์เข้าถึงหน้านี้</div>');
   loading();
+
+  const headerHtml = (m) => `<h2>จัดการระบบผู้ดูแล</h2>
+    <div class="tabs seg" style="max-width:460px">
+      <button type="button" data-m="review" class="${m === 'review' ? 'on' : ''}">ตรวจสอบรายการ</button>
+      <button type="button" data-m="topics" class="${m === 'topics' ? 'on' : ''}">หัวข้อและกิจกรรมพิเศษ</button>
+    </div>`;
+  const bindMode = () => document.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => vAdmin(b.dataset.m));
+
+  if (mode === 'topics') {
+    const td = await api('admin_topics');
+    const topics = td.topics || [];
+    const specials = topics.filter((t) => Number(t.is_special) === 1);
+    const regulars = topics.filter((t) => Number(t.is_special) === 0);
+    let editId = 0;
+
+    const rowHtml = (t) => `<div class="topic-item" data-id="${t.id}">
+      <div class="topic-info">
+        <div class="topic-title">
+          <span>${esc(t.title)}</span>
+          ${Number(t.is_special) === 1 ? '<span class="badge special">กิจกรรมพิเศษ</span>' : ''}
+          <span class="badge approved">★ ${t.stars} ดาว</span>
+          ${Number(t.is_active) === 0 ? '<span class="badge off">ปิดใช้งาน</span>' : ''}
+        </div>
+      </div>
+      <div class="topic-acts">
+        <button type="button" class="btn ghost small" data-toggle="${Number(t.is_active) === 1 ? 0 : 1}">${Number(t.is_active) === 1 ? 'ปิด' : 'เปิด'}</button>
+        <button type="button" class="btn ghost small" data-edit>แก้ไข</button>
+        <button type="button" class="btn bad ghost small" data-del-topic>ลบ</button>
+      </div>
+    </div>`;
+
+    view(`${headerHtml('topics')}
+      <form class="card" id="tf">
+        <h3 id="tf-head" style="margin-bottom:8px">เพิ่มกิจกรรมพิเศษ / หัวข้อความดี</h3>
+        <div class="form-row">
+          <div>
+            <label for="t-type">ประเภท</label>
+            <select id="t-type">
+              <option value="1">★ กิจกรรมพิเศษ</option>
+              <option value="0">หัวข้อทั่วไป</option>
+            </select>
+          </div>
+          <div>
+            <label for="t-title">ชื่อหัวข้อ / กิจกรรม</label>
+            <input id="t-title" maxlength="150" required placeholder="เช่น กิจกรรมจิตอาสาวันสำคัญ">
+          </div>
+        </div>
+        <div class="form-row eq">
+          <div>
+            <label for="t-stars">จำนวนดาวที่ได้รับ</label>
+            <input id="t-stars" type="number" min="1" max="100" value="2" required>
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:8px;padding-top:14px">
+            <button class="btn" id="t-go" style="flex:1">เพิ่มรายการ</button>
+            <button type="button" class="btn ghost" id="t-cancel" hidden>ยกเลิก</button>
+          </div>
+        </div>
+      </form>
+      <div class="card">
+        <h2>★ กิจกรรมพิเศษ (${specials.length})</h2>
+        ${specials.length ? specials.map(rowHtml).join('') : '<div class="empty">ยังไม่มีกิจกรรมพิเศษ</div>'}
+      </div>
+      <div class="card">
+        <h2>หัวข้อการทำความดีทั่วไป (${regulars.length})</h2>
+        ${regulars.length ? regulars.map(rowHtml).join('') : '<div class="empty">ยังไม่มีหัวข้อ</div>'}
+      </div>`);
+    bindMode();
+
+    $('#t-type').onchange = () => {
+      if (!editId) $('#t-stars').value = $('#t-type').value === '1' ? '2' : '1';
+    };
+    const resetForm = () => {
+      editId = 0;
+      $('#tf-head').textContent = 'เพิ่มกิจกรรมพิเศษ / หัวข้อความดี';
+      $('#t-type').value = '1';
+      $('#t-title').value = '';
+      $('#t-stars').value = '2';
+      $('#t-go').textContent = 'เพิ่มรายการ';
+      $('#t-cancel').hidden = true;
+    };
+    $('#t-cancel').onclick = resetForm;
+    $('#tf').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $('#t-go'); btn.disabled = true;
+      try {
+        await api('admin_topic_save', {json:{
+          id: editId,
+          title: $('#t-title').value.trim(),
+          stars: Number($('#t-stars').value),
+          is_special: Number($('#t-type').value)
+        }});
+        toast(editId ? 'บันทึกการแก้ไขเรียบร้อยแล้ว' : 'เพิ่มรายการเรียบร้อยแล้ว');
+        vAdmin('topics');
+      } catch (err) { toast(err.message); btn.disabled = false; }
+    };
+    document.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = async () => {
+      const id = Number(b.closest('.topic-item').dataset.id);
+      await api('admin_topic_toggle', {json:{id, is_active: Number(b.dataset.toggle)}});
+      toast('อัปเดตสถานะแล้ว'); vAdmin('topics');
+    });
+    document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
+      const id = Number(b.closest('.topic-item').dataset.id);
+      const t = topics.find((x) => Number(x.id) === id);
+      if (!t) return;
+      editId = id;
+      $('#tf-head').textContent = 'แก้ไขหัวข้อ / กิจกรรม';
+      $('#t-type').value = String(t.is_special);
+      $('#t-title').value = t.title;
+      $('#t-stars').value = String(t.stars);
+      $('#t-go').textContent = 'บันทึกการแก้ไข';
+      $('#t-cancel').hidden = false;
+      window.scrollTo(0, 0);
+      $('#t-title').focus();
+    });
+    document.querySelectorAll('[data-del-topic]').forEach((b) => b.onclick = async () => {
+      if (!confirm('ยืนยันการลบหัวข้อนี้หรือไม่')) return;
+      const id = Number(b.closest('.topic-item').dataset.id);
+      await api('admin_topic_delete', {json:{id}});
+      toast('ลบรายการเรียบร้อยแล้ว'); vAdmin('topics');
+    });
+    return;
+  }
+
   const d = await api('admin_list');
   let tab = 'pending';
   const draw = () => {
     const list = d.deeds.filter((x) => tab === 'all' || x.status === tab);
     const n = d.deeds.filter((x) => x.status === 'pending').length;
-    view(`<h2>ตรวจสอบและประเมินผล</h2>
+    view(`${headerHtml('review')}
       <div class="tabs">${[['pending', `รอการตรวจสอบ (${n})`], ['approved', 'อนุมัติแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['all', 'ทั้งหมด']]
         .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="grid two">${list.length ? list.map((x) => deedCard(x, true)).join('') : '<div class="empty">ไม่มีรายการ</div>'}</div>`);
-    document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => { tab = b.dataset.t; draw(); });
+    bindMode();
+    document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; draw(); });
     document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
-      const card = b.closest('.deed'), [sc, cm] = card.querySelectorAll('.review input');
+      const card = b.closest('.deed'), cm = card.querySelector('.review input');
       try {
-        await api('review', {json:{id: card.dataset.id, status: b.dataset.act, score: sc.value, comment: cm.value}});
-        toast('บันทึกผลการประเมินเรียบร้อยแล้ว'); vAdmin();
+        const res = await api('review', {json:{id: card.dataset.id, status: b.dataset.act, comment: cm.value}});
+        toast(b.dataset.act === 'approved' ? `อนุมัติแล้ว (+${res.stars} ดาว)` : 'บันทึกผลการประเมินเรียบร้อยแล้ว');
+        vAdmin('review');
       } catch (e) { toast(e.message); }
     });
   };
@@ -604,7 +764,7 @@ async function vAdmin() {
 }
 
 /* ---------- Router ---------- */
-const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/profile': vProfile, '#/admin': vAdmin, '#/login': () => vLogin('user')};
+const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
 async function route() {
   markActive();
   if (!me) {

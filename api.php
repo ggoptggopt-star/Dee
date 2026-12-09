@@ -5,6 +5,29 @@ require __DIR__ . '/config.php';
 const REMEMBER_COOKIE = 'dss_remember';
 const REMEMBER_TTL = 2592000; // 30 วัน
 
+const DEFAULT_TOPICS = [
+    'มีน้ำใจช่วยเหลือผู้อื่น',
+    'พูดดี คิดดี ทำดี',
+    'รู้จักแบ่งปัน',
+    'ซื่อสัตย์สุจริต',
+    'กตัญญูต่อผู้มีพระคุณ',
+    'รักษาความสะอาด',
+    'จิตอาสาพัฒนาสังคม',
+    'เคารพกฎระเบียบ',
+    'ช่วยเหลือผู้สูงอายุ',
+    'ให้อภัยซึ่งกันและกัน',
+    'ไม่เอาเปรียบผู้อื่น',
+    'บริจาคสิ่งของ',
+    'ดูแลรักษาสิ่งแวดล้อม',
+    'สร้างความสามัคคี',
+    'มีวินัยในตนเอง',
+    'ให้กำลังใจผู้อื่น',
+    'ช่วยเหลือผู้ยากไร้',
+    'ทำบุญตามกำลัง',
+    'เสียสละเพื่อส่วนรวม',
+    'ทำดีโดยไม่หวังผลตอบแทน',
+];
+
 function is_https(): bool {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
@@ -57,6 +80,34 @@ function out($data, int $code = 200): void {
     echo json_encode($data, JSON_UNESCAPED_UNICODE);
     exit;
 }
+function ensure_topics_schema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) return;
+    $ready = true;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS topics (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(150) NOT NULL,
+        stars TINYINT UNSIGNED NOT NULL DEFAULT 1,
+        is_special TINYINT(1) NOT NULL DEFAULT 0,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $cols = $pdo->query("SHOW COLUMNS FROM deeds LIKE 'topic_id'")->fetchAll();
+    if (!$cols) {
+        $pdo->exec("ALTER TABLE deeds ADD COLUMN topic_id INT UNSIGNED NULL AFTER user_id, ADD INDEX (topic_id)");
+    }
+    $cols2 = $pdo->query("SHOW COLUMNS FROM deeds LIKE 'expected_stars'")->fetchAll();
+    if (!$cols2) {
+        $pdo->exec("ALTER TABLE deeds ADD COLUMN expected_stars TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER score");
+    }
+    if ((int)$pdo->query("SELECT COUNT(*) FROM topics")->fetchColumn() === 0) {
+        $ins = $pdo->prepare("INSERT INTO topics (title,stars,is_special,is_active,sort_order) VALUES (?,1,0,1,?)");
+        foreach (DEFAULT_TOPICS as $i => $t) {
+            $ins->execute([$t, $i + 1]);
+        }
+    }
+}
 function db(): PDO {
     static $pdo;
     if (!$pdo) {
@@ -64,6 +115,7 @@ function db(): PDO {
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+        ensure_topics_schema($pdo);
     }
     return $pdo;
 }
@@ -97,7 +149,7 @@ function need_user(): array {
     return $u;
 }
 function need_admin(): array {
-    if (empty($_SESSION['is_admin'])) out(['error' => 'เฉพาะแอดมินเท่านั้น'], 403);
+    if (empty($_SESSION['is_admin'])) out(['error' => 'เฉพาะผู้ดูแลระบบเท่านั้น'], 403);
     return ['id' => null, 'name' => ADMIN_USER, 'role' => 'admin'];
 }
 function verify_google_token(string $idToken): ?array {
@@ -106,7 +158,6 @@ function verify_google_token(string $idToken): ?array {
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
-        // XAMPP บน Windows บางเครื่องไม่มี CA bundle: ดู README หัวข้อแก้ปัญหา SSL
         $body = curl_exec($ch);
         curl_close($ch);
     } else {
@@ -122,7 +173,7 @@ function verify_google_token(string $idToken): ?array {
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'dss') {
-    out(['error' => 'bad request'], 400);   // กัน CSRF
+    out(['error' => 'bad request'], 400);
 }
 $in = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -130,10 +181,15 @@ try {
 switch ($action) {
 
 case 'config':
-    out(['client_id' => GOOGLE_CLIENT_ID, 'max_score' => MAX_SCORE]);
+    out(['client_id' => GOOGLE_CLIENT_ID]);
 
 case 'me':
     out(['user' => current_user()]);
+
+case 'topics': {
+    $s = db()->query('SELECT id,title,stars,is_special FROM topics WHERE is_active=1 ORDER BY is_special DESC, sort_order ASC, id ASC');
+    out(['topics' => $s->fetchAll()]);
+}
 
 case 'login': {
     $g = verify_google_token((string)($in['credential'] ?? ''));
@@ -231,10 +287,14 @@ case 'submit': {
     if (empty($u['profile_completed']) || empty($u['photo']) || !str_starts_with((string)$u['photo'], 'uploads/av_')) {
         out(['error' => 'กรุณากรอกข้อมูลส่วนตัวและอัปโหลดรูปโปรไฟล์ให้ครบถ้วนก่อนบันทึกความดี'], 403);
     }
-    $title = trim((string)($_POST['title'] ?? ''));
+    $topicId = (int)($_POST['topic_id'] ?? 0);
+    $st = db()->prepare('SELECT id,title,stars FROM topics WHERE id=? AND is_active=1');
+    $st->execute([$topicId]);
+    $topic = $st->fetch();
+    if (!$topic) out(['error' => 'กรุณาเลือกหัวข้อความดี'], 422);
+
     $detail = trim((string)($_POST['detail'] ?? ''));
     $date = (string)($_POST['done_date'] ?? '');
-    if ($title === '' || mb_strlen($title) > 120) out(['error' => 'กรุณากรอกหัวข้อ (ไม่เกิน 120 ตัวอักษร)'], 422);
     if ($detail === '' || mb_strlen($detail) > 2000) out(['error' => 'กรุณากรอกรายละเอียด (ไม่เกิน 2000 ตัวอักษร)'], 422);
     $dt = DateTime::createFromFormat('!Y-m-d', $date);
     if (!$dt || $dt->format('Y-m-d') !== $date || $dt > new DateTime('today')) out(['error' => 'วันที่ไม่ถูกต้อง'], 422);
@@ -253,14 +313,15 @@ case 'submit': {
         $image = bin2hex(random_bytes(12)) . '.' . $ext;
         if (!move_uploaded_file($f['tmp_name'], __DIR__ . '/uploads/' . $image)) out(['error' => 'อัปโหลดรูปไม่สำเร็จ'], 500);
     }
-    $s = db()->prepare('INSERT INTO deeds (user_id,title,detail,done_date,image) VALUES (?,?,?,?,?)');
-    $s->execute([$u['id'], $title, $detail, $date, $image]);
+    $s = db()->prepare('INSERT INTO deeds (user_id,topic_id,title,detail,done_date,image,expected_stars) VALUES (?,?,?,?,?,?,?)');
+    $s->execute([$u['id'], $topic['id'], $topic['title'], $detail, $date, $image, max(1, (int)$topic['stars'])]);
     out(['ok' => true]);
 }
 
 case 'mine': {
     $u = need_user();
-    $s = db()->prepare('SELECT id,title,detail,done_date,image,status,score,admin_comment,created_at FROM deeds WHERE user_id=? ORDER BY id DESC LIMIT 100');
+    $s = db()->prepare('SELECT d.id,d.topic_id,d.title,d.detail,d.done_date,d.image,d.status,d.score,d.expected_stars,d.admin_comment,d.created_at,COALESCE(t.is_special,0) AS is_special
+        FROM deeds d LEFT JOIN topics t ON t.id=d.topic_id WHERE d.user_id=? ORDER BY d.id DESC LIMIT 100');
     $s->execute([$u['id']]);
     out(['deeds' => $s->fetchAll(), 'user' => $u]);
 }
@@ -287,9 +348,11 @@ case 'board': {
 
 case 'admin_list': {
     need_admin();
-    $s = db()->query('SELECT d.id,d.title,d.detail,d.done_date,d.image,d.status,d.score,d.admin_comment,d.created_at,
+    $s = db()->query('SELECT d.id,d.topic_id,d.title,d.detail,d.done_date,d.image,d.status,d.score,d.expected_stars,d.admin_comment,d.created_at,
+        COALESCE(t.is_special,0) AS is_special,
         u.prefix AS user_prefix,u.name AS user_name,u.email AS user_email,u.student_id,u.class_level,u.department,u.phone
-        FROM deeds d JOIN users u ON u.id=d.user_id ORDER BY (d.status="pending") DESC, d.id DESC LIMIT 200');
+        FROM deeds d JOIN users u ON u.id=d.user_id LEFT JOIN topics t ON t.id=d.topic_id
+        ORDER BY (d.status="pending") DESC, d.id DESC LIMIT 200');
     out(['deeds' => $s->fetchAll()]);
 }
 
@@ -297,24 +360,66 @@ case 'review': {
     $a = need_admin();
     $id = (int)($in['id'] ?? 0);
     $status = $in['status'] ?? '';
-    $score = (int)($in['score'] ?? 0);
     $comment = mb_substr(trim((string)($in['comment'] ?? '')), 0, 300);
     if (!in_array($status, ['approved', 'rejected'], true)) out(['error' => 'สถานะไม่ถูกต้อง'], 422);
-    if ($status === 'approved' && ($score < 1 || $score > MAX_SCORE)) out(['error' => 'คะแนนต้องอยู่ระหว่าง 1–' . MAX_SCORE], 422);
-    if ($status === 'rejected') $score = 0;
 
     $pdo = db();
     $pdo->beginTransaction();
-    $s = $pdo->prepare('SELECT user_id FROM deeds WHERE id=? FOR UPDATE');
+    $s = $pdo->prepare('SELECT user_id,expected_stars FROM deeds WHERE id=? FOR UPDATE');
     $s->execute([$id]);
-    $uid = $s->fetchColumn();
-    if (!$uid) { $pdo->rollBack(); out(['error' => 'ไม่พบรายการ'], 404); }
+    $row = $s->fetch();
+    if (!$row) { $pdo->rollBack(); out(['error' => 'ไม่พบรายการ'], 404); }
+    $uid = (int)$row['user_id'];
+    $stars = $status === 'approved' ? max(1, (int)$row['expected_stars']) : 0;
+
     $pdo->prepare('UPDATE deeds SET status=?,score=?,admin_comment=?,reviewed_by=?,reviewed_at=NOW() WHERE id=?')
-        ->execute([$status, $score, $comment, $a['id'], $id]);
-    // คำนวณคะแนนรวมใหม่จากรายการที่อนุมัติ จึงให้คะแนนซ้ำ/แก้ไขได้โดยไม่ผิดเพี้ยน
+        ->execute([$status, $stars, $comment, $a['id'], $id]);
     $pdo->prepare("UPDATE users SET total_score=(SELECT COALESCE(SUM(score),0) FROM deeds WHERE user_id=? AND status='approved') WHERE id=?")
         ->execute([$uid, $uid]);
     $pdo->commit();
+    out(['ok' => true, 'stars' => $stars]);
+}
+
+case 'admin_topics': {
+    need_admin();
+    $s = db()->query('SELECT id,title,stars,is_special,is_active,sort_order FROM topics ORDER BY is_special DESC, is_active DESC, sort_order ASC, id ASC');
+    out(['topics' => $s->fetchAll()]);
+}
+
+case 'admin_topic_save': {
+    need_admin();
+    $id = (int)($in['id'] ?? 0);
+    $title = trim((string)($in['title'] ?? ''));
+    $stars = (int)($in['stars'] ?? 1);
+    $isSpecial = !empty($in['is_special']) ? 1 : 0;
+    if ($title === '' || mb_strlen($title) > 150) out(['error' => 'กรุณากรอกชื่อหัวข้อหรือกิจกรรม (ไม่เกิน 150 ตัวอักษร)'], 422);
+    if ($stars < 1 || $stars > 100) out(['error' => 'จำนวนดาวต้องอยู่ระหว่าง 1–100 ดวง'], 422);
+
+    if ($id > 0) {
+        $s = db()->prepare('UPDATE topics SET title=?,stars=?,is_special=? WHERE id=?');
+        $s->execute([$title, $stars, $isSpecial, $id]);
+    } else {
+        $maxOrder = (int)db()->query('SELECT COALESCE(MAX(sort_order),0) FROM topics')->fetchColumn();
+        $s = db()->prepare('INSERT INTO topics (title,stars,is_special,is_active,sort_order) VALUES (?,?,?,1,?)');
+        $s->execute([$title, $stars, $isSpecial, $maxOrder + 1]);
+    }
+    out(['ok' => true]);
+}
+
+case 'admin_topic_toggle': {
+    need_admin();
+    $id = (int)($in['id'] ?? 0);
+    $active = !empty($in['is_active']) ? 1 : 0;
+    $s = db()->prepare('UPDATE topics SET is_active=? WHERE id=?');
+    $s->execute([$active, $id]);
+    out(['ok' => true]);
+}
+
+case 'admin_topic_delete': {
+    need_admin();
+    $id = (int)($in['id'] ?? 0);
+    $s = db()->prepare('DELETE FROM topics WHERE id=?');
+    $s->execute([$id]);
     out(['ok' => true]);
 }
 
