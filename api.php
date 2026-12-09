@@ -389,7 +389,20 @@ case 'board': {
         $sql = "SELECT prefix,name,photo,class_level,department,total_score FROM users WHERE total_score>0 ORDER BY total_score DESC LIMIT 50";
     }
     $stats = db()->query("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM deeds WHERE status='approved') deeds")->fetch();
-    out(['board' => db()->query($sql)->fetchAll(), 'stats' => $stats]);
+    $my = ['rank' => null, 'approved' => 0, 'stars' => 0];
+    $u = current_user();
+    if ($u && (int)$u['id'] > 0) {
+        $my['stars'] = (int)$u['total_score'];
+        $s1 = db()->prepare("SELECT COUNT(*) FROM deeds WHERE user_id=? AND status='approved'");
+        $s1->execute([$u['id']]);
+        $my['approved'] = (int)$s1->fetchColumn();
+        if ($my['stars'] > 0) {
+            $s2 = db()->prepare("SELECT COUNT(*) + 1 FROM users WHERE total_score > ?");
+            $s2->execute([$my['stars']]);
+            $my['rank'] = (int)$s2->fetchColumn();
+        }
+    }
+    out(['board' => db()->query($sql)->fetchAll(), 'stats' => $stats, 'my' => $my]);
 }
 
 case 'admin_list': {

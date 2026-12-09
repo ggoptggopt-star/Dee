@@ -23,7 +23,8 @@ const ICON = {
   pen:    svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>'),
   list:   svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   shield: svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/>'),
-  user:   svg('<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>')
+  user:   svg('<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>'),
+  cert:   svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/><circle cx="15" cy="16" r="2"/>')
 };
 
 async function api(action, {method='GET', json, form, query=''} = {}) {
@@ -424,22 +425,105 @@ function boardHtml(rows) {
 
 async function vHome() {
   loading();
-  const d = await api('board');
-  const topName = d.board[0] ? fullName(d.board[0].prefix, d.board[0].name) : '-';
-  view(`<section class="hero">
-      <h1>OKRC D-ZONE</h1>
-      <p>ระบบบันทึกกิจกรรมความดีและสะสมดาว</p>
-      ${me.role === 'admin'
-        ? '<a class="btn accent" href="#/admin">ตรวจสอบรายการ</a>'
-        : '<a class="btn accent" href="#/submit">บันทึกความดี</a>'}
+  const [d, td] = await Promise.all([api('board'), api('topics')]);
+  const specials = (td.topics || []).filter((t) => Number(t.is_special) === 1);
+  const isAdmin = me.role === 'admin';
+  const my = d.my || {rank: null, approved: 0, stars: 0};
+  const dispName = isAdmin ? 'ผู้ดูแลระบบ' : fullName(me.prefix, me.name);
+  const sub1 = isAdmin
+    ? 'ผู้ดูแลระบบ OKRC D-ZONE'
+    : `(${[me.class_level, me.department].filter(Boolean).join(' · ') || 'นักศึกษา'})`;
+
+  const spHtml = specials.length
+    ? specials.map((s) => `<div class="sp-banner">
+        <div class="sp-banner-text">
+          <div class="sp-tag">★ กิจกรรมพิเศษ · รับ ${esc(s.stars)} ดาว</div>
+          <h3>${esc(s.title)}</h3>
+          <p>${isAdmin ? 'เปิดใช้งานอยู่ขณะนี้' : 'กดเข้าร่วมเพื่อบันทึกกิจกรรมพิเศษนี้'}</p>
+          ${!isAdmin ? `<p style="margin-top:10px"><button type="button" class="btn light small" data-sp-id="${s.id}">เข้าร่วมกิจกรรม →</button></p>` : ''}
+        </div>
+        <img class="sp-logo" src="img/logo.png" alt="OKRC">
+      </div>`).join('')
+    : `<div class="sp-banner">
+        <div class="sp-banner-text">
+          <div class="sp-tag">OKRC D-ZONE</div>
+          <h3>ยินดีต้อนรับสู่ระบบบันทึกความดี</h3>
+          <p style="color:#fde68a;letter-spacing:3px;font-size:1rem;margin:4px 0">★★★★★</p>
+          <p>เตรียมพบกับกิจกรรมพิเศษเร็ว ๆ นี้</p>
+        </div>
+        <img class="sp-logo" src="img/logo.png" alt="OKRC">
+      </div>`;
+
+  view(`<section class="home-banner">
+      <div class="home-user">
+        ${me.photo
+          ? `<img class="home-avatar" src="${esc(me.photo)}" alt="" referrerpolicy="no-referrer">`
+          : `<div class="home-avatar-ph"><img src="img/logo.png" alt="OKRC"></div>`}
+        <div>
+          <div class="home-user-name">${esc(dispName)}</div>
+          <div class="home-user-sub">${esc(sub1)}</div>
+          <div class="home-user-sub">วิทยาลัยการอาชีพองครักษ์ จังหวัดนครนายก</div>
+        </div>
+      </div>
     </section>
-    <div class="stats">
-      <div class="stat"><b>${esc(d.stats.users)}</b>ผู้ใช้งานทั้งหมด</div>
-      <div class="stat"><b>${esc(d.stats.deeds)}</b>รายการที่อนุมัติแล้ว</div>
-      <div class="stat stat-wide"><b>${esc(topName)}</b>ดาวสะสมสูงสุด</div>
-    </div>
-    <div class="card"><h2>อันดับดาวสะสมสูงสุด 10 อันดับแรก</h2>${boardHtml(d.board.slice(0, 10))}
-      <p style="margin-top:12px"><a href="#/board">ดูอันดับทั้งหมด →</a></p></div>`);
+
+    <section class="home-float">
+      <div class="home-summary">
+        <div class="home-rank-box">
+          <div class="home-trophy">${ICON.trophy}</div>
+          <div>
+            ${isAdmin
+              ? `<div class="home-rank-lbl">อนุมัติแล้วทั้งหมด</div><div class="home-rank-val">${esc(d.stats.deeds)} รายการ</div>`
+              : `<div class="home-rank-lbl">อันดับวิทยาลัย</div><div class="home-rank-val">${my.rank ? 'อันดับ ' + my.rank : 'ยังไม่มีอันดับ'}</div><div class="home-rank-lbl">อนุมัติแล้ว ${my.approved} ครั้ง</div>`}
+          </div>
+        </div>
+        <div class="home-star-box">
+          ${isAdmin
+            ? `<div class="home-star-lbl">ผู้ใช้งานทั้งหมด</div><div class="home-star-num">${esc(d.stats.users)}</div><div class="home-star-unit">คน</div>`
+            : `<div class="home-star-lbl">ดาวความดี</div><div class="home-star-num">★ ${esc(my.stars)}</div><div class="home-star-unit">ดวง</div>`}
+        </div>
+      </div>
+      <div class="home-actions">
+        ${isAdmin ? `
+          <a class="qa-btn" href="#/admin"><span class="qa-ico c1">${ICON.shield}</span>ตรวจรายการ</a>
+          <a class="qa-btn" href="#/board"><span class="qa-ico c3">${ICON.trophy}</span>อันดับ</a>
+          <a class="qa-btn" href="#/profile"><span class="qa-ico c4">${ICON.user}</span>โปรไฟล์</a>
+          <button type="button" class="qa-btn" id="home-sp-mgr"><span class="qa-ico c2">${ICON.pen}</span>กิจกรรมพิเศษ</button>
+        ` : `
+          <a class="qa-btn" href="#/submit"><span class="qa-ico c1">${ICON.pen}</span>บันทึกความดี</a>
+          <a class="qa-btn" href="#/mine"><span class="qa-ico c2">${ICON.list}</span>ประวัติ</a>
+          <button type="button" class="qa-btn" id="home-cert"><span class="qa-ico c3">${ICON.cert}</span>ใบรับรอง</button>
+          <a class="qa-btn" href="#/board"><span class="qa-ico c4">${ICON.trophy}</span>อันดับ</a>
+        `}
+      </div>
+    </section>
+
+    <div class="sec-head"><h2>กิจกรรมพิเศษ</h2></div>
+    ${spHtml}
+
+    <div style="margin-top:20px">
+      <div class="pill-title">อันดับประจำวิทยาลัย</div>
+      <div class="card">${boardHtml(d.board.slice(0, 10))}
+        <p style="margin-top:12px"><a href="#/board">ดูอันดับทั้งหมด →</a></p></div>
+    </div>`);
+
+  const hc = $('#home-cert');
+  if (hc) hc.onclick = async () => {
+    hc.disabled = true;
+    try {
+      await downloadCertificate({...me, total_score: my.stars}, my.approved);
+      toast('ดาวน์โหลดหนังสือรับรองเรียบร้อยแล้ว');
+    } catch (e) { toast(e.message); }
+    hc.disabled = false;
+  };
+  const spMgr = $('#home-sp-mgr');
+  if (spMgr) spMgr.onclick = () => vAdmin('topics');
+  document.querySelectorAll('[data-sp-id]').forEach((b) => b.onclick = () => {
+    const dKey = 'dss_draft_submit_' + me.id;
+    const saved = draftJson.get(dKey) || {};
+    draftJson.set(dKey, {...saved, topic_id: b.dataset.spId});
+    location.hash = '#/submit';
+  });
 }
 
 async function vBoard() {

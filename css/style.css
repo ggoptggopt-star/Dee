@@ -1,15 +1,15 @@
 :root{
-  --primary:#0f766e;      /* เขียวอมฟ้า: สีหลัก */
-  --primary-d:#0b5a54;
-  --primary-l:#e6f4f1;
-  --accent:#f59e0b;       /* ส้มอำพัน: สีรอง ใช้เน้นคะแนน/ปุ่มสำคัญ */
+  --primary:#7c1d23;      /* เลือดหมูวิทยาลัยการอาชีพองครักษ์ */
+  --primary-d:#5a1318;
+  --primary-l:#fdf2f2;
+  --accent:#d99b26;       /* ทองอำพัน */
   --text:#1f2937;
   --muted:#6b7280;
-  --bg:#f8faf9;
+  --bg:#f8f7f6;
   --card:#ffffff;
-  --line:#e5e7eb;
+  --line:#e8e2df;
   --ok:#16a34a; --bad:#dc2626; --wait:#d97706;
-  --radius:14px;
+  --radius:16px;
   --nav-h:60px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -30,7 +30,8 @@ h2{font-size:1.3rem;line-height:1.4;margin-bottom:1rem}
 /* Header */
 .top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
 .top .container{display:flex;align-items:center;justify-content:space-between;padding-top:10px;padding-bottom:10px;gap:12px}
-.brand{font-weight:700;font-size:1.2rem;color:var(--primary);display:flex;align-items:center;gap:8px;flex:none;white-space:nowrap}
+.brand{font-weight:700;font-size:1.15rem;color:var(--primary);display:flex;align-items:center;gap:9px;flex:none;white-space:nowrap}
+.brand img{width:32px;height:32px;object-fit:contain}
 .brand svg{width:28px;height:28px}
 .userbox{display:flex;align-items:center;gap:10px;font-size:.9rem;flex:none}
 .avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--primary-l)}
@@ -75,8 +76,60 @@ h2{font-size:1.3rem;line-height:1.4;margin-bottom:1rem}
 /* Cards / layout */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px}
 .grid{display:grid;gap:16px}
-.hero{background:linear-gradient(135deg,var(--primary),#14a99b);color:#fff;border-radius:var(--radius);padding:32px 22px;margin-bottom:20px}
+.hero{background:linear-gradient(135deg,var(--primary),#a42830);color:#fff;border-radius:var(--radius);padding:32px 22px;margin-bottom:20px}
 .hero p{opacity:.95;margin-bottom:18px;max-width:560px}
+
+/* Home Dashboard (App-style Maroon & Gold) */
+.home-banner{position:relative;overflow:hidden;border-radius:20px 20px 26px 26px;padding:24px 20px 64px;
+  background:linear-gradient(135deg,#7c1d23 0%,#9e2a31 60%,#b88628 140%);color:#fff}
+.home-banner::after{content:"OKRC D-ZONE";position:absolute;right:-8px;bottom:28px;font-size:2.4rem;font-weight:800;
+  letter-spacing:.04em;opacity:.09;pointer-events:none;transform:rotate(-8deg)}
+.home-user{display:flex;align-items:center;gap:16px;position:relative;z-index:1}
+.home-avatar{width:76px;height:76px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.9);
+  background:rgba(255,255,255,.2);flex:none;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.home-avatar-ph{width:76px;height:76px;border-radius:50%;border:3px solid rgba(255,255,255,.85);
+  background:rgba(255,255,255,.18);display:grid;place-items:center;flex:none}
+.home-avatar-ph img{width:54px;height:54px;object-fit:contain}
+.home-user-name{font-size:1.25rem;font-weight:700;line-height:1.3}
+.home-user-sub{font-size:.88rem;opacity:.92;line-height:1.45;margin-top:2px}
+
+.home-float{position:relative;z-index:2;margin:-44px 10px 20px;background:#fff;border-radius:20px;
+  box-shadow:0 8px 24px rgba(124,29,35,.1);border:1px solid var(--line);overflow:hidden}
+.home-summary{display:grid;grid-template-columns:1fr 1fr;padding:16px 18px;border-bottom:1px solid var(--line);align-items:center}
+.home-rank-box{display:flex;align-items:center;gap:12px;border-right:1px solid var(--line);padding-right:12px}
+.home-trophy{width:44px;height:44px;border-radius:12px;background:#fef3c7;color:#b45309;display:grid;place-items:center;flex:none}
+.home-trophy svg{width:26px;height:26px}
+.home-rank-lbl{font-size:.82rem;color:var(--muted)}
+.home-rank-val{font-size:1.1rem;font-weight:700;color:var(--text)}
+.home-star-box{text-align:right;padding-left:12px}
+.home-star-lbl{font-size:.82rem;color:var(--muted)}
+.home-star-num{font-size:1.75rem;font-weight:800;color:#b45309;line-height:1.15}
+.home-star-unit{font-size:.8rem;color:var(--muted)}
+
+.home-actions{display:grid;grid-template-columns:repeat(4,1fr);padding:12px 6px}
+.qa-btn{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border:0;background:transparent;
+  font:inherit;font-size:.82rem;font-weight:600;color:var(--text);cursor:pointer;border-radius:12px;transition:background .15s}
+.qa-btn:hover{background:var(--primary-l);color:var(--primary)}
+.qa-ico{width:42px;height:42px;border-radius:14px;display:grid;place-items:center}
+.qa-ico svg{width:22px;height:22px}
+.qa-ico.c1{background:#fdf2f2;color:#7c1d23}
+.qa-ico.c2{background:#ecfdf5;color:#15803d}
+.qa-ico.c3{background:#fffbeb;color:#b45309}
+.qa-ico.c4{background:#eff6ff;color:#1d4ed8}
+
+.sec-head{display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}
+.sec-head h2{margin:0;font-size:1.15rem}
+.sp-banner{position:relative;overflow:hidden;border-radius:18px;padding:22px 20px;margin-bottom:14px;
+  background:linear-gradient(135deg,#7c1d23 0%,#a83239 55%,#c59b27 120%);color:#fff;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 6px 18px rgba(124,29,35,.15)}
+.sp-banner-text{flex:1;min-width:0}
+.sp-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);
+  border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:600;margin-bottom:8px}
+.sp-banner h3{font-size:1.2rem;line-height:1.35;margin-bottom:6px}
+.sp-banner p{font-size:.88rem;opacity:.92}
+.sp-logo{width:76px;height:76px;object-fit:contain;flex:none;filter:drop-shadow(0 4px 10px rgba(0,0,0,.25))}
+.pill-title{display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:#fff;
+  padding:6px 18px;border-radius:999px;font-size:.92rem;font-weight:600;margin-bottom:12px}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:16px}
 .stat{background:var(--primary-l);border-radius:12px;padding:14px;text-align:center}
 .stat-wide{grid-column:span 2}
