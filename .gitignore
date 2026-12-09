@@ -1,0 +1,4 @@
+config.php
+ddd.txt
+uploads/*
+!uploads/.htaccess

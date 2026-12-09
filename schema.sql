@@ -1,0 +1,37 @@
+CREATE DATABASE IF NOT EXISTS gooddeeds CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE gooddeeds;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  google_sub VARCHAR(64) NOT NULL UNIQUE,
+  email VARCHAR(190) NOT NULL,
+  prefix VARCHAR(20) NOT NULL DEFAULT '',
+  name VARCHAR(150) NOT NULL,
+  photo VARCHAR(500) NULL,
+  student_id VARCHAR(30) NOT NULL DEFAULT '',
+  class_level VARCHAR(40) NOT NULL DEFAULT '',
+  department VARCHAR(100) NOT NULL DEFAULT '',
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  profile_completed TINYINT(1) NOT NULL DEFAULT 0,
+  name_changed TINYINT(1) NOT NULL DEFAULT 0,
+  role ENUM('user','admin') NOT NULL DEFAULT 'user',
+  total_score INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS deeds (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  detail TEXT NOT NULL,
+  done_date DATE NOT NULL,
+  image VARCHAR(255) NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  score TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  admin_comment VARCHAR(300) NOT NULL DEFAULT '',
+  reviewed_by INT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (user_id), INDEX (status), INDEX (created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
