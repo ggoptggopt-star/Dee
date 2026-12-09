@@ -38,6 +38,9 @@ function remember_secret(): string {
 function user_verify_code(int $uid, string $googleSub): string {
     return substr(hash_hmac('sha256', "verify:{$uid}:{$googleSub}", remember_secret()), 0, 16);
 }
+function deed_verify_code(int $deedId, int $uid): string {
+    return substr(hash_hmac('sha256', "cert:{$deedId}:{$uid}", remember_secret()), 0, 16);
+}
 function set_remember_cookie(int $uid): void {
     $payload = rtrim(strtr(base64_encode(json_encode(['uid' => $uid, 'exp' => time() + REMEMBER_TTL])), '+/', '-_'), '=');
     $sig = hash_hmac('sha256', $payload, remember_secret());
@@ -107,6 +110,10 @@ function ensure_topics_schema(PDO $pdo): void {
     $stCol = $pdo->query("SHOW COLUMNS FROM deeds LIKE 'status'")->fetch();
     if ($stCol && !str_contains((string)($stCol['Type'] ?? ''), "'revision'")) {
         $pdo->exec("ALTER TABLE deeds MODIFY COLUMN status ENUM('pending','revision','approved','rejected') NOT NULL DEFAULT 'pending'");
+    }
+    $ctCol = $pdo->query("SHOW COLUMNS FROM topics LIKE 'cert_theme'")->fetchAll();
+    if (!$ctCol) {
+        $pdo->exec("ALTER TABLE topics ADD COLUMN cert_theme VARCHAR(20) NOT NULL DEFAULT 'maroon' AFTER is_active, ADD COLUMN cert_text VARCHAR(500) NOT NULL DEFAULT '' AFTER cert_theme");
     }
     if ((int)$pdo->query("SELECT COUNT(*) FROM topics")->fetchColumn() === 0) {
         $ins = $pdo->prepare("INSERT INTO topics (title,stars,is_special,is_active,sort_order) VALUES (?,1,0,1,?)");
@@ -201,9 +208,26 @@ case 'topics': {
 }
 
 case 'verify': {
+    $did = (int)($_GET['d'] ?? 0);
     $uid = (int)($_GET['u'] ?? 0);
     $code = trim((string)($_GET['c'] ?? ''));
-    if ($uid <= 0 || $code === '') out(['error' => 'รหัสตรวจสอบไม่ถูกต้อง'], 404);
+    if ($code === '') out(['error' => 'รหัสตรวจสอบไม่ถูกต้อง'], 404);
+
+    if ($did > 0) {
+        $s = db()->prepare("SELECT d.id,d.user_id,d.title,d.score,d.done_date,d.reviewed_at,d.status,
+            COALESCE(t.is_special,0) AS is_special,COALESCE(t.cert_theme,'maroon') AS cert_theme,COALESCE(t.cert_text,'') AS cert_text,
+            u.prefix,u.name,u.photo,u.student_id,u.class_level,u.department
+            FROM deeds d JOIN users u ON u.id=d.user_id LEFT JOIN topics t ON t.id=d.topic_id
+            WHERE d.id=? AND d.status='approved'");
+        $s->execute([$did]);
+        $r = $s->fetch();
+        if (!$r || !hash_equals(deed_verify_code((int)$r['id'], (int)$r['user_id']), $code)) {
+            out(['error' => 'ไม่พบข้อมูลเกียรติบัตรหรือรหัสตรวจสอบไม่ถูกต้อง'], 404);
+        }
+        out(['valid' => true, 'type' => 'cert', 'cert' => $r, 'code' => $code]);
+    }
+
+    if ($uid <= 0) out(['error' => 'รหัสตรวจสอบไม่ถูกต้อง'], 404);
     $s = db()->prepare('SELECT id,google_sub,prefix,name,photo,student_id,class_level,department,total_score FROM users WHERE id=?');
     $s->execute([$uid]);
     $u = $s->fetch();
@@ -216,7 +240,23 @@ case 'verify': {
     $rec = db()->prepare("SELECT title,done_date,score FROM deeds WHERE user_id=? AND status='approved' ORDER BY reviewed_at DESC, id DESC LIMIT 10");
     $rec->execute([$uid]);
     unset($u['google_sub']);
-    out(['valid' => true, 'user' => $u, 'approved' => $approved, 'recent' => $rec->fetchAll(), 'code' => $code]);
+    out(['valid' => true, 'type' => 'report', 'user' => $u, 'approved' => $approved, 'recent' => $rec->fetchAll(), 'code' => $code]);
+}
+
+case 'certs': {
+    $u = need_user();
+    $s = db()->prepare("SELECT d.id,d.title,d.score,d.done_date,d.reviewed_at,
+        COALESCE(t.cert_theme,'maroon') AS cert_theme,COALESCE(t.cert_text,'') AS cert_text
+        FROM deeds d JOIN topics t ON t.id=d.topic_id
+        WHERE d.user_id=? AND d.status='approved' AND t.is_special=1
+        ORDER BY d.reviewed_at DESC, d.id DESC LIMIT 100");
+    $s->execute([$u['id']]);
+    $rows = $s->fetchAll();
+    foreach ($rows as &$r) {
+        $r['verify_code'] = deed_verify_code((int)$r['id'], (int)$u['id']);
+    }
+    unset($r);
+    out(['certs' => $rows, 'user' => $u]);
 }
 
 case 'login': {
@@ -466,7 +506,7 @@ case 'review': {
 
 case 'admin_topics': {
     need_admin();
-    $s = db()->query('SELECT id,title,stars,is_special,is_active,sort_order FROM topics ORDER BY is_special DESC, is_active DESC, sort_order ASC, id ASC');
+    $s = db()->query('SELECT id,title,stars,is_special,is_active,cert_theme,cert_text,sort_order FROM topics ORDER BY is_special DESC, is_active DESC, sort_order ASC, id ASC');
     out(['topics' => $s->fetchAll()]);
 }
 
@@ -476,16 +516,19 @@ case 'admin_topic_save': {
     $title = trim((string)($in['title'] ?? ''));
     $stars = (int)($in['stars'] ?? 1);
     $isSpecial = !empty($in['is_special']) ? 1 : 0;
+    $certTheme = (string)($in['cert_theme'] ?? 'maroon');
+    if (!in_array($certTheme, ['maroon', 'blue', 'gold', 'green'], true)) $certTheme = 'maroon';
+    $certText = mb_substr(trim((string)($in['cert_text'] ?? '')), 0, 500);
     if ($title === '' || mb_strlen($title) > 150) out(['error' => 'กรุณากรอกชื่อหัวข้อหรือกิจกรรม (ไม่เกิน 150 ตัวอักษร)'], 422);
     if ($stars < 1 || $stars > 100) out(['error' => 'จำนวนดาวต้องอยู่ระหว่าง 1–100 ดวง'], 422);
 
     if ($id > 0) {
-        $s = db()->prepare('UPDATE topics SET title=?,stars=?,is_special=? WHERE id=?');
-        $s->execute([$title, $stars, $isSpecial, $id]);
+        $s = db()->prepare('UPDATE topics SET title=?,stars=?,is_special=?,cert_theme=?,cert_text=? WHERE id=?');
+        $s->execute([$title, $stars, $isSpecial, $certTheme, $certText, $id]);
     } else {
         $maxOrder = (int)db()->query('SELECT COALESCE(MAX(sort_order),0) FROM topics')->fetchColumn();
-        $s = db()->prepare('INSERT INTO topics (title,stars,is_special,is_active,sort_order) VALUES (?,?,?,1,?)');
-        $s->execute([$title, $stars, $isSpecial, $maxOrder + 1]);
+        $s = db()->prepare('INSERT INTO topics (title,stars,is_special,is_active,cert_theme,cert_text,sort_order) VALUES (?,?,?,1,?,?,?)');
+        $s->execute([$title, $stars, $isSpecial, $certTheme, $certText, $maxOrder + 1]);
     }
     out(['ok' => true]);
 }

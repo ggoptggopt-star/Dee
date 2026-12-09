@@ -326,6 +326,168 @@ async function downloadCertificate(user, approvedCount) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+const CERT_THEMES = {
+  maroon: {label:'เลือดหมู–ทอง (วิทยาลัยฯ)', bg1:'#f5d0d2', bg2:'#fffafa', bg3:'#faecc8', title:'#6d171d', text:'#2c1a1c', accent:'#c59b27'},
+  blue:   {label:'ฟ้าอ่อน–น้ำเงิน (วันแม่ / วันสำคัญ)', bg1:'#a5dcf9', bg2:'#f4fbff', bg3:'#ccebfb', title:'#0b2d59', text:'#1e3a5f', accent:'#0284c7'},
+  gold:   {label:'เหลืองทอง–ครีม (วันพ่อ / วันสำคัญชาติ)', bg1:'#fde68a', bg2:'#fffdf5', bg3:'#fef3c7', title:'#78350f', text:'#451a03', accent:'#d97706'},
+  green:  {label:'เขียวมรกต–ขาว (จิตอาสา / สิ่งแวดล้อม)', bg1:'#a7f3d0', bg2:'#f4fdf7', bg3:'#d1fae5', title:'#14532d', text:'#1e3a29', accent:'#16a34a'}
+};
+
+function wrapThaiLines(ctx, text, maxWidth) {
+  const segs = (window.Intl && Intl.Segmenter)
+    ? [...new Intl.Segmenter('th', {granularity:'word'}).segment(text)].map((s) => s.segment)
+    : text.split(/(\s+)/);
+  const lines = [];
+  let line = '';
+  for (const w of segs) {
+    if (w === '\n') { lines.push(line.trim()); line = ''; continue; }
+    const test = line + w;
+    if (ctx.measureText(test).width > maxWidth && line.trim()) {
+      lines.push(line.trim());
+      line = w.trimStart();
+    } else {
+      line = test;
+    }
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
+
+async function downloadSpecialCert(user, cert) {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const logo = await loadUrlImage('img/logo.png');
+  const th = CERT_THEMES[cert.cert_theme] || CERT_THEMES.maroon;
+
+  const W = 1754, H = 1240;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const FONT = '"Noto Sans Thai","Sarabun",sans-serif';
+
+  // Soft watercolor-like background gradient
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, th.bg1);
+  grad.addColorStop(0.45, th.bg2);
+  grad.addColorStop(0.75, '#ffffff');
+  grad.addColorStop(1, th.bg3);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Soft decorative brush waves
+  const wave = (x, y, r, color, alpha) => {
+    const rg = ctx.createRadialGradient(x, y, 10, x, y, r);
+    rg.addColorStop(0, color);
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  };
+  wave(160, 120, 480, th.bg1, 0.65);
+  wave(W - 140, 180, 460, th.bg3, 0.55);
+  wave(220, H - 100, 420, th.bg3, 0.45);
+
+  // Subtle inner frame
+  ctx.strokeStyle = th.accent;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
+  ctx.globalAlpha = 1;
+
+  // Faint centered college logo watermark
+  if (logo) {
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.drawImage(logo, (W - 520) / 2, (H - 520) / 2 + 40, 520, 520);
+    ctx.restore();
+  }
+
+  // Top center college logo
+  if (logo) ctx.drawImage(logo, (W - 184) / 2, 78, 184, 184);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // College title & subtitle
+  ctx.fillStyle = th.title;
+  ctx.font = `700 54px ${FONT}`;
+  ctx.fillText('วิทยาลัยการอาชีพองครักษ์', W / 2, 326);
+
+  ctx.fillStyle = th.text;
+  ctx.font = `400 32px ${FONT}`;
+  ctx.fillText('ขอมอบเกียรติบัตรฉบับนี้ เพื่อแสดงว่า', W / 2, 396);
+
+  // Recipient full name (auto-fit)
+  const nameTxt = fullName(user.prefix, user.name);
+  let nameSize = 62;
+  ctx.font = `700 ${nameSize}px ${FONT}`;
+  while (ctx.measureText(nameTxt).width > W - 260 && nameSize > 38) {
+    nameSize -= 2;
+    ctx.font = `700 ${nameSize}px ${FONT}`;
+  }
+  ctx.fillStyle = th.title;
+  ctx.fillText(nameTxt, W / 2, 505);
+
+  // Award description (custom or formal default)
+  const bodyTxt = (cert.cert_text || '').trim()
+    || `ได้เข้าร่วมกิจกรรม "${cert.title}" ด้วยความตั้งใจและเสียสละอันเปี่ยมคุณค่า สมควรได้รับการยกย่อง ชมเชย เพื่อเป็นแบบอย่างอันดี`;
+  ctx.fillStyle = th.text;
+  ctx.font = `400 30px ${FONT}`;
+  const lines = wrapThaiLines(ctx, bodyTxt, W - 360).slice(0, 5);
+  let y = 615;
+  for (const ln of lines) {
+    ctx.fillText(ln, W / 2, y);
+    y += 48;
+  }
+
+  // Approval date in Thai Buddhist Era
+  const dt = cert.reviewed_at ? new Date(String(cert.reviewed_at).replace(' ', 'T')) : new Date();
+  const thaiDate = `ให้ไว้ ณ วันที่ ${dt.getDate()} ${THAI_MONTHS[dt.getMonth()]} พ.ศ. ${dt.getFullYear() + 543}`;
+  ctx.fillStyle = th.text;
+  ctx.font = `600 28px ${FONT}`;
+  ctx.fillText(thaiDate, W / 2, Math.max(y + 38, 865));
+
+  // Bottom system credit
+  ctx.fillStyle = th.title;
+  ctx.font = `600 24px ${FONT}`;
+  ctx.fillText('ระบบบันทึกความดี OKRC D-ZONE · สังกัดสำนักงานคณะกรรมการการอาชีวศึกษา', W / 2, 1085);
+
+  // Verification QR Code (bottom-right)
+  const vCode = cert.verify_code || '';
+  if (window.qrcode && vCode) {
+    const verifyUrl = `${location.origin}${location.pathname}#/verify?d=${encodeURIComponent(cert.id)}&c=${encodeURIComponent(vCode)}`;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(verifyUrl);
+    qr.make();
+    const count = qr.getModuleCount();
+    const qrSize = 152;
+    const qrX = W - 86 - qrSize;
+    const qrY = H - 118 - qrSize;
+    const cell = qrSize / count;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(qrX - 8, qrY - 8, qrSize + 16, qrSize + 16);
+    ctx.fillStyle = '#111827';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) ctx.fillRect(qrX + c * cell, qrY + r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4b5563';
+    ctx.font = `400 17px monospace`;
+    ctx.fillText(vCode, qrX + qrSize / 2, qrY + qrSize + 24);
+  }
+
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('ไม่สามารถสร้างไฟล์เกียรติบัตรได้');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `OKRC-D-ZONE-เกียรติบัตร-${cert.id}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 /* ---------- Auth ---------- */
 function mountGoogleButton(el) {
   if (!el) return;
@@ -518,10 +680,10 @@ async function vHome() {
           <a class="qa-btn" href="#/profile"><span class="qa-ico c4">${ICON.user}</span>โปรไฟล์</a>
           <button type="button" class="qa-btn" id="home-sp-mgr"><span class="qa-ico c2">${ICON.pen}</span>กิจกรรมพิเศษ</button>
         ` : `
-          <a class="qa-btn" href="#/submit"><span class="qa-ico c1">${ICON.pen}</span>บันทึกความดี</a>
           <a class="qa-btn" href="#/mine"><span class="qa-ico c2">${ICON.list}</span>ประวัติ</a>
+          <a class="qa-btn" href="#/certs"><span class="qa-ico c1">${ICON.trophy}</span>เกียรติบัตร</a>
           <button type="button" class="qa-btn" id="home-cert"><span class="qa-ico c3">${ICON.cert}</span>ใบรับรอง</button>
-          <a class="qa-btn" href="#/board"><span class="qa-ico c4">${ICON.trophy}</span>อันดับ</a>
+          <a class="qa-btn" href="#/board"><span class="qa-ico c4">${ICON.pen}</span>อันดับ</a>
         `}
       </div>
     </section>
@@ -876,6 +1038,47 @@ async function vMine() {
   });
 }
 
+async function vCerts() {
+  if (me.role === 'admin') { location.hash = '#/admin'; return; }
+  loading();
+  const d = await api('certs');
+  const list = d.certs || [];
+  view(`<h2>เกียรติบัตรกิจกรรมพิเศษ</h2>
+    ${list.length ? list.map((c) => {
+      const th = CERT_THEMES[c.cert_theme] || CERT_THEMES.maroon;
+      return `<div class="card deed-row" data-cid="${c.id}">
+        <div class="deed-row-body">
+          <div class="deed-row-head">
+            <h3>${esc(c.title)}</h3>
+            <span class="badge special">★ ${c.score} ดาว</span>
+          </div>
+          <div class="deed-row-meta">
+            <span>อนุมัติเมื่อ ${fmtDate(c.reviewed_at || c.done_date)}</span>
+            <span>โทนสี: ${esc(th.label)}</span>
+          </div>
+          <div class="deed-row-acts">
+            <button type="button" class="btn small" data-dl-scert>ดาวน์โหลดเกียรติบัตร (PNG)</button>
+          </div>
+        </div>
+        <img class="sp-logo" src="img/logo.png" alt="OKRC" style="width:64px;height:64px">
+      </div>`;
+    }).join('') : `<div class="card empty">
+      <p style="margin-bottom:12px">ยังไม่มีเกียรติบัตรกิจกรรมพิเศษ</p>
+      <a class="btn small" href="#/submit">เข้าร่วมกิจกรรมพิเศษ</a>
+    </div>`}`);
+  document.querySelectorAll('[data-dl-scert]').forEach((b) => b.onclick = async () => {
+    const id = Number(b.closest('[data-cid]').dataset.cid);
+    const cert = list.find((x) => Number(x.id) === id);
+    if (!cert) return;
+    b.disabled = true;
+    try {
+      await downloadSpecialCert(d.user, cert);
+      toast('ดาวน์โหลดเกียรติบัตรเรียบร้อยแล้ว');
+    } catch (e) { toast(e.message); }
+    b.disabled = false;
+  });
+}
+
 function vProfile() {
   if (me.role === 'admin') {
     view(`<h2>โปรไฟล์ผู้ดูแลระบบ</h2>
@@ -1110,11 +1313,21 @@ async function vAdmin(mode = 'review') {
             <label for="t-stars">จำนวนดาวที่ได้รับ</label>
             <input id="t-stars" type="number" min="1" max="100" value="2" required>
           </div>
-          <div style="display:flex;align-items:flex-end;gap:8px;padding-top:14px">
-            <button class="btn" id="t-go" style="flex:1">เพิ่มรายการ</button>
-            <button type="button" class="btn ghost" id="t-cancel" hidden>ยกเลิก</button>
+          <div id="t-theme-wrap">
+            <label for="t-theme">โทนสีเกียรติบัตร</label>
+            <select id="t-theme">
+              ${Object.entries(CERT_THEMES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}
+            </select>
           </div>
         </div>
+        <div id="t-ctext-wrap">
+          <label for="t-ctext">ข้อความบนเกียรติบัตร (ไม่บังคับ — เว้นว่างใช้ข้อความมาตรฐาน)</label>
+          <textarea id="t-ctext" maxlength="500" style="min-height:76px" placeholder="เช่น เข้าร่วมกิจกรรมวันแม่แห่งชาติ ด้วยความกตัญญู..."></textarea>
+        </div>
+        <p style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="t-go">เพิ่มรายการ</button>
+          <button type="button" class="btn ghost" id="t-cancel" hidden>ยกเลิก</button>
+        </p>
       </form>
       <div class="card">
         <h2>★ กิจกรรมพิเศษ (${specials.length})</h2>
@@ -1126,17 +1339,27 @@ async function vAdmin(mode = 'review') {
       </div>`);
     bindMode();
 
+    const syncSpecialFields = () => {
+      const isSp = $('#t-type').value === '1';
+      $('#t-theme-wrap').hidden = !isSp;
+      $('#t-ctext-wrap').hidden = !isSp;
+    };
     $('#t-type').onchange = () => {
       if (!editId) $('#t-stars').value = $('#t-type').value === '1' ? '2' : '1';
+      syncSpecialFields();
     };
+    syncSpecialFields();
     const resetForm = () => {
       editId = 0;
       $('#tf-head').textContent = 'เพิ่มกิจกรรมพิเศษ / หัวข้อความดี';
       $('#t-type').value = '1';
       $('#t-title').value = '';
       $('#t-stars').value = '2';
+      $('#t-theme').value = 'maroon';
+      $('#t-ctext').value = '';
       $('#t-go').textContent = 'เพิ่มรายการ';
       $('#t-cancel').hidden = true;
+      syncSpecialFields();
     };
     $('#t-cancel').onclick = resetForm;
     $('#tf').onsubmit = async (e) => {
@@ -1147,7 +1370,9 @@ async function vAdmin(mode = 'review') {
           id: editId,
           title: $('#t-title').value.trim(),
           stars: Number($('#t-stars').value),
-          is_special: Number($('#t-type').value)
+          is_special: Number($('#t-type').value),
+          cert_theme: $('#t-theme').value,
+          cert_text: $('#t-ctext').value.trim()
         }});
         toast(editId ? 'บันทึกการแก้ไขเรียบร้อยแล้ว' : 'เพิ่มรายการเรียบร้อยแล้ว');
         vAdmin('topics');
@@ -1167,8 +1392,11 @@ async function vAdmin(mode = 'review') {
       $('#t-type').value = String(t.is_special);
       $('#t-title').value = t.title;
       $('#t-stars').value = String(t.stars);
+      $('#t-theme').value = t.cert_theme || 'maroon';
+      $('#t-ctext').value = t.cert_text || '';
       $('#t-go').textContent = 'บันทึกการแก้ไข';
       $('#t-cancel').hidden = false;
+      syncSpecialFields();
       window.scrollTo(0, 0);
       $('#t-title').focus();
     });
@@ -1234,9 +1462,40 @@ async function vAdmin(mode = 'review') {
 async function vVerify(qs) {
   loading();
   const p = new URLSearchParams(qs || '');
-  const u = p.get('u') || '', c = p.get('c') || '';
+  const dId = p.get('d') || '', u = p.get('u') || '', c = p.get('c') || '';
   try {
-    const d = await api('verify', {query: '&u=' + encodeURIComponent(u) + '&c=' + encodeURIComponent(c)});
+    const q = dId
+      ? '&d=' + encodeURIComponent(dId) + '&c=' + encodeURIComponent(c)
+      : '&u=' + encodeURIComponent(u) + '&c=' + encodeURIComponent(c);
+    const d = await api('verify', {query: q});
+    if (d.type === 'cert') {
+      const r = d.cert;
+      const sub = [r.class_level ? `ระดับชั้น ${r.class_level}` : '', r.department ? `สาขาวิชา${r.department}` : ''].filter(Boolean).join(' · ');
+      view(`<div style="max-width:560px;margin:0 auto">
+        <div class="card" style="text-align:center;border-top:4px solid var(--ok)">
+          <div style="display:inline-flex;align-items:center;gap:6px;background:#dcfce7;color:#15803d;padding:5px 14px;border-radius:999px;font-weight:700;font-size:.9rem;margin-bottom:14px">
+            ✓ เกียรติบัตรถูกต้อง (ยืนยันจากระบบจริง)
+          </div>
+          <div class="profile-head" style="margin-bottom:14px">
+            ${r.photo ? `<img class="avatar-lg" src="${esc(r.photo)}" alt="" referrerpolicy="no-referrer">` : `<div class="avatar-lg-ph">${ICON.user}</div>`}
+            <div>
+              <h2 style="margin:0 0 4px">${esc(fullName(r.prefix, r.name))}</h2>
+              ${r.student_id ? `<div class="muted">รหัสนักศึกษา ${esc(r.student_id)}</div>` : ''}
+              ${sub ? `<div class="muted">${esc(sub)}</div>` : ''}
+              <div class="muted">วิทยาลัยการอาชีพองครักษ์</div>
+            </div>
+          </div>
+          <div class="card" style="background:var(--bg);margin-bottom:12px">
+            <div class="badge special" style="margin-bottom:8px">★ กิจกรรมพิเศษ · ${esc(r.score)} ดาว</div>
+            <h3 style="margin-bottom:6px">${esc(r.title)}</h3>
+            <div class="muted">อนุมัติเมื่อ ${fmtDate(r.reviewed_at || r.done_date)}</div>
+          </div>
+          <div class="muted" style="font-size:.82rem">รหัสอ้างอิง: <code>${esc(d.code)}</code></div>
+        </div>
+        <p style="text-align:center"><a class="btn ghost small" href="#/">เข้าสู่ระบบ OKRC D-ZONE</a></p>
+      </div>`);
+      return;
+    }
     const usr = d.user;
     const sub = [usr.class_level ? `ระดับชั้น ${usr.class_level}` : '', usr.department ? `สาขาวิชา${usr.department}` : ''].filter(Boolean).join(' · ');
     view(`<div style="max-width:560px;margin:0 auto">
@@ -1280,7 +1539,7 @@ async function vVerify(qs) {
 }
 
 /* ---------- Router ---------- */
-const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
+const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/certs': vCerts, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
 async function route() {
   markActive();
   const rawHash = location.hash || '#/';
