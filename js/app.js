@@ -521,6 +521,30 @@ async function vEditDeed(deed) {
   };
 }
 
+function mineRow(d) {
+  const stars = Math.max(1, Number(d.expected_stars || d.score || 1));
+  const isSpecial = Number(d.is_special) === 1 || stars > 1;
+  return `<div class="card deed-row" data-id="${d.id}">
+    <div class="deed-row-body">
+      <div class="deed-row-head">
+        <h3>${esc(d.title)}</h3>
+        ${isSpecial ? '<span class="badge special">★ พิเศษ</span>' : ''}
+        <span class="badge ${d.status}">${STATUS[d.status]}</span>
+      </div>
+      <div class="deed-row-desc">${esc(d.detail)}</div>
+      <div class="deed-row-meta">
+        <span>วันที่ ${fmtDate(d.done_date)}</span>
+        ${d.status === 'approved' ? `<span class="score">★ +${d.score} ดาว</span>` : (d.status === 'pending' || d.status === 'revision' ? `<span>★ ${stars} ดาว</span>` : '')}
+      </div>
+      ${d.admin_comment ? `<div class="comment" style="padding:5px 10px;font-size:.85rem">หมายเหตุ: ${esc(d.admin_comment)}</div>` : ''}
+      ${d.status === 'revision'
+        ? '<div class="deed-row-acts"><button class="btn small" data-edit-deed>แก้ไขและส่งใหม่</button><button class="btn ghost small" data-del>ลบ</button></div>'
+        : (d.status === 'pending' ? '<div class="deed-row-acts"><button class="btn ghost small" data-del>ลบรายการ</button></div>' : '')}
+    </div>
+    ${d.image ? `<a class="deed-row-thumb" href="uploads/${esc(d.image)}" target="_blank" rel="noopener" title="ดูภาพขนาดเต็ม"><img loading="lazy" src="uploads/${esc(d.image)}" alt="ภาพหลักฐาน"></a>` : ''}
+  </div>`;
+}
+
 async function vMine() {
   if (me.role === 'admin') { location.hash = '#/admin'; return; }
   loading();
@@ -528,15 +552,15 @@ async function vMine() {
   view(`<h2>ประวัติการบันทึกความดี</h2>
     <div class="stats"><div class="stat"><b>★ ${esc(d.user.total_score)}</b>ดาวสะสมทั้งหมด</div>
     <div class="stat"><b>${d.deeds.filter((x) => x.status === 'approved').length}</b>รายการที่อนุมัติแล้ว</div></div>
-    ${d.deeds.length ? d.deeds.map((x) => deedCard(x, false)).join('') : '<div class="card empty">ยังไม่มีรายการบันทึกความดี <a href="#/submit">บันทึกความดี</a></div>'}`);
+    ${d.deeds.length ? d.deeds.map(mineRow).join('') : '<div class="card empty">ยังไม่มีรายการบันทึกความดี <a href="#/submit">บันทึกความดี</a></div>'}`);
   document.querySelectorAll('[data-edit-deed]').forEach((b) => b.onclick = () => {
-    const id = Number(b.closest('.deed').dataset.id);
+    const id = Number(b.closest('.deed-row').dataset.id);
     const deed = d.deeds.find((x) => Number(x.id) === id);
     if (deed) vEditDeed(deed);
   });
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
     if (!confirm('ยืนยันการลบรายการนี้หรือไม่')) return;
-    await api('delete', {json:{id: b.closest('.deed').dataset.id}}); vMine();
+    await api('delete', {json:{id: b.closest('.deed-row').dataset.id}}); vMine();
   });
 }
 

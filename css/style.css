@@ -109,6 +109,16 @@ textarea{min-height:110px;resize:vertical}
 .deed-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .deed h3{font-size:1.1rem;line-height:1.4}
 .deed img.pic{border-radius:10px;max-height:260px;object-fit:cover;width:100%}
+.deed-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:14px 16px}
+.deed-row-body{flex:1;min-width:0;display:grid;gap:4px}
+.deed-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.deed-row-head h3{font-size:1rem;line-height:1.35}
+.deed-row-desc{font-size:.9rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.deed-row-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.84rem;color:var(--muted)}
+.deed-row-meta .score{font-size:.9rem}
+.deed-row-thumb{flex:none;width:72px;height:72px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.deed-row-thumb img{width:100%;height:100%;object-fit:cover}
+.deed-row-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
 .badge{display:inline-block;padding:2px 12px;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap}
 .badge.pending{background:#fef3c7;color:var(--wait)}
 .badge.revision{background:#dbeafe;color:#1d4ed8}
