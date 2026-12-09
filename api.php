@@ -35,6 +35,9 @@ function is_https(): bool {
 function remember_secret(): string {
     return hash('sha256', ADMIN_PASS_HASH . '|' . GOOGLE_CLIENT_ID . '|dss-remember-v1', true);
 }
+function user_verify_code(int $uid, string $googleSub): string {
+    return substr(hash_hmac('sha256', "verify:{$uid}:{$googleSub}", remember_secret()), 0, 16);
+}
 function set_remember_cookie(int $uid): void {
     $payload = rtrim(strtr(base64_encode(json_encode(['uid' => $uid, 'exp' => time() + REMEMBER_TTL])), '+/', '-_'), '=');
     $sig = hash_hmac('sha256', $payload, remember_secret());
@@ -136,7 +139,7 @@ function current_user(): ?array {
         $_SESSION['uid'] = $rid;
         $restored = true;
     }
-    $s = db()->prepare('SELECT id,prefix,name,email,photo,student_id,class_level,department,phone,profile_completed,name_changed,role,total_score FROM users WHERE id=?');
+    $s = db()->prepare('SELECT id,google_sub,prefix,name,email,photo,student_id,class_level,department,phone,profile_completed,name_changed,role,total_score FROM users WHERE id=?');
     $s->execute([$_SESSION['uid']]);
     $u = $s->fetch() ?: null;
     if (!$u) {
@@ -144,6 +147,8 @@ function current_user(): ?array {
         clear_remember_cookie();
         return null;
     }
+    $u['verify_code'] = user_verify_code((int)$u['id'], (string)$u['google_sub']);
+    unset($u['google_sub']);
     if ($restored) set_remember_cookie((int)$u['id']);
     return $u;
 }
@@ -193,6 +198,25 @@ case 'me':
 case 'topics': {
     $s = db()->query('SELECT id,title,stars,is_special FROM topics WHERE is_active=1 ORDER BY is_special DESC, sort_order ASC, id ASC');
     out(['topics' => $s->fetchAll()]);
+}
+
+case 'verify': {
+    $uid = (int)($_GET['u'] ?? 0);
+    $code = trim((string)($_GET['c'] ?? ''));
+    if ($uid <= 0 || $code === '') out(['error' => 'รหัสตรวจสอบไม่ถูกต้อง'], 404);
+    $s = db()->prepare('SELECT id,google_sub,prefix,name,photo,student_id,class_level,department,total_score FROM users WHERE id=?');
+    $s->execute([$uid]);
+    $u = $s->fetch();
+    if (!$u || !hash_equals(user_verify_code((int)$u['id'], (string)$u['google_sub']), $code)) {
+        out(['error' => 'ไม่พบข้อมูลหรือรหัสตรวจสอบไม่ถูกต้อง'], 404);
+    }
+    $c = db()->prepare("SELECT COUNT(*) FROM deeds WHERE user_id=? AND status='approved'");
+    $c->execute([$uid]);
+    $approved = (int)$c->fetchColumn();
+    $rec = db()->prepare("SELECT title,done_date,score FROM deeds WHERE user_id=? AND status='approved' ORDER BY reviewed_at DESC, id DESC LIMIT 10");
+    $rec->execute([$uid]);
+    unset($u['google_sub']);
+    out(['valid' => true, 'user' => $u, 'approved' => $approved, 'recent' => $rec->fetchAll(), 'code' => $code]);
 }
 
 case 'login': {

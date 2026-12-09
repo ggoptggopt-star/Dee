@@ -261,30 +261,58 @@ async function downloadCertificate(user, approvedCount) {
 
   // Footer section
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#6b7280';
-  ctx.font = `400 21px ${FONT}`;
-  ctx.fillText('เอกสารฉบับนี้ออกโดยระบบบันทึกความดีอัตโนมัติ OKRC D-ZONE', 100, 1475);
+  ctx.fillStyle = '#4b5563';
+  ctx.font = `400 20px ${FONT}`;
+  ctx.fillText('คำแนะนำ : ผู้ใช้สามารถตรวจสอบความถูกต้องของหนังสือรับรองฉบับนี้จากคิวอาร์โค้ด', 92, 1468);
 
   ctx.textAlign = 'right';
-  ctx.fillText(`พิมพ์ เวลา ${hh}:${mm} น.`, W - 100, 1475);
+  ctx.fillText(`พิมพ์ เวลา ${hh}:${mm} น.`, W - 92, 1468);
 
   ctx.strokeStyle = '#c59b27';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(100, 1502); ctx.lineTo(W - 100, 1502);
+  ctx.moveTo(92, 1494); ctx.lineTo(W - 92, 1494);
   ctx.stroke();
 
-  if (logo) ctx.drawImage(logo, 100, 1528, 110, 110);
+  if (logo) ctx.drawImage(logo, 92, 1522, 114, 114);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#7c1d23';
   ctx.font = `700 26px ${FONT}`;
-  ctx.fillText('วิทยาลัยการอาชีพองครักษ์', 232, 1556);
+  ctx.fillText('วิทยาลัยการอาชีพองครักษ์', 224, 1550);
   ctx.fillStyle = '#374151';
   ctx.font = `400 22px ${FONT}`;
-  ctx.fillText('สังกัดสำนักงานคณะกรรมการการอาชีวศึกษา', 232, 1592);
+  ctx.fillText('สังกัดสำนักงานคณะกรรมการการอาชีวศึกษา', 224, 1586);
   ctx.fillStyle = '#6b7280';
   ctx.font = `400 20px ${FONT}`;
-  ctx.fillText('https://dee.ongkharak.ac.th', 232, 1624);
+  ctx.fillText('https://dee.ongkharak.ac.th', 224, 1618);
+
+  // Verification QR Code (bottom-right)
+  const vCode = user.verify_code || '';
+  if (window.qrcode && vCode) {
+    const verifyUrl = `${location.origin}${location.pathname}#/verify?u=${encodeURIComponent(user.id)}&c=${encodeURIComponent(vCode)}`;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(verifyUrl);
+    qr.make();
+    const count = qr.getModuleCount();
+    const qrSize = 148;
+    const qrX = W - 92 - qrSize;
+    const qrY = 1510;
+    const cell = qrSize / count;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(qrX - 6, qrY - 6, qrSize + 12, qrSize + 12);
+    ctx.fillStyle = '#111827';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect(qrX + c * cell, qrY + r * cell, Math.ceil(cell), Math.ceil(cell));
+        }
+      }
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4b5563';
+    ctx.font = `400 17px monospace`;
+    ctx.fillText(vCode, qrX + qrSize / 2, qrY + qrSize + 20);
+  }
 
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
   if (!blob) throw new Error('ไม่สามารถสร้างไฟล์ภาพได้');
@@ -1202,19 +1230,74 @@ async function vAdmin(mode = 'review') {
   draw();
 }
 
+/* ---------- Public Certificate Verification (via QR Code) ---------- */
+async function vVerify(qs) {
+  loading();
+  const p = new URLSearchParams(qs || '');
+  const u = p.get('u') || '', c = p.get('c') || '';
+  try {
+    const d = await api('verify', {query: '&u=' + encodeURIComponent(u) + '&c=' + encodeURIComponent(c)});
+    const usr = d.user;
+    const sub = [usr.class_level ? `ระดับชั้น ${usr.class_level}` : '', usr.department ? `สาขาวิชา${usr.department}` : ''].filter(Boolean).join(' · ');
+    view(`<div style="max-width:560px;margin:0 auto">
+      <div class="card" style="text-align:center;border-top:4px solid var(--ok)">
+        <div style="display:inline-flex;align-items:center;gap:6px;background:#dcfce7;color:#15803d;padding:5px 14px;border-radius:999px;font-weight:700;font-size:.9rem;margin-bottom:14px">
+          ✓ หนังสือรับรองถูกต้อง (ยืนยันจากระบบจริง)
+        </div>
+        <div class="profile-head" style="margin-bottom:14px">
+          ${usr.photo
+            ? `<img class="avatar-lg" src="${esc(usr.photo)}" alt="" referrerpolicy="no-referrer">`
+            : `<div class="avatar-lg-ph">${ICON.user}</div>`}
+          <div>
+            <h2 style="margin:0 0 4px">${esc(fullName(usr.prefix, usr.name))}</h2>
+            ${usr.student_id ? `<div class="muted">รหัสนักศึกษา ${esc(usr.student_id)}</div>` : ''}
+            ${sub ? `<div class="muted">${esc(sub)}</div>` : ''}
+            <div class="muted">วิทยาลัยการอาชีพองครักษ์</div>
+          </div>
+        </div>
+        <div class="stats" style="margin-bottom:14px">
+          <div class="stat"><b>★ ${esc(usr.total_score)}</b>ดาวความดีสะสม (ดวง)</div>
+          <div class="stat"><b>${esc(d.approved)}</b>ความดีที่อนุมัติแล้ว (ครั้ง)</div>
+        </div>
+        <div class="muted" style="font-size:.82rem">รหัสอ้างอิง: <code>${esc(d.code)}</code></div>
+      </div>
+      ${d.recent && d.recent.length ? `<div class="card">
+        <h3 style="margin-bottom:10px">รายการความดีที่อนุมัติล่าสุด</h3>
+        ${d.recent.map((r) => `<div class="rank">
+          <div class="name">${esc(r.title)}<span class="rank-meta">วันที่ ${fmtDate(r.done_date)}</span></div>
+          <div class="score">★ ${esc(r.score)} ดาว</div>
+        </div>`).join('')}
+      </div>` : ''}
+      <p style="text-align:center"><a class="btn ghost small" href="#/">เข้าสู่ระบบ OKRC D-ZONE</a></p>
+    </div>`);
+  } catch (e) {
+    view(`<div class="card empty" style="max-width:480px;margin:0 auto;border-top:4px solid var(--bad)">
+      <h2 style="color:var(--bad)">ไม่พบข้อมูลหนังสือรับรอง</h2>
+      <p style="margin-bottom:16px">${esc(e.message)}</p>
+      <a class="btn small" href="#/">กลับหน้าหลัก</a>
+    </div>`);
+  }
+}
+
 /* ---------- Router ---------- */
 const routes = {'#/': vHome, '#/board': vBoard, '#/submit': vSubmit, '#/mine': vMine, '#/profile': vProfile, '#/admin': () => vAdmin('review'), '#/login': () => vLogin('user')};
 async function route() {
   markActive();
-  if (!me) {
-    vLogin(location.hash === '#/admin' ? 'admin' : 'user');
+  const rawHash = location.hash || '#/';
+  if (rawHash.startsWith('#/verify')) {
+    const qs = rawHash.includes('?') ? rawHash.split('?')[1] : '';
+    await vVerify(qs);
     return;
   }
-  if (needsProfile() && location.hash !== '#/profile') {
+  if (!me) {
+    vLogin(rawHash === '#/admin' ? 'admin' : 'user');
+    return;
+  }
+  if (needsProfile() && rawHash !== '#/profile') {
     location.hash = '#/profile';
     return;
   }
-  try { await (routes[location.hash || '#/'] || vHome)(); markActive(); }
+  try { await (routes[rawHash] || vHome)(); markActive(); }
   catch (e) { view(`<div class="card empty">${esc(e.message)}</div>`); }
 }
 window.addEventListener('hashchange', route);
