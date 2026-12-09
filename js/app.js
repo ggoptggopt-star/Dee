@@ -123,6 +123,180 @@ async function compressImage(file, {maxSide = 1600, quality = 0.82, maxBytes = 1
   return new File([blob], 'photo.jpg', {type: 'image/jpeg'});
 }
 
+/* ---------- Downloadable A4 Certificate PNG ---------- */
+const THAI_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+function loadUrlImage(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+async function downloadCertificate(user, approvedCount) {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const logo = await loadUrlImage('img/logo.png');
+
+  const W = 1240, H = 1754;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const FONT = '"Noto Sans Thai","Sarabun",sans-serif';
+
+  // White paper background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle double official border (college maroon + gold)
+  ctx.strokeStyle = '#7c1d23';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
+  ctx.strokeStyle = '#c59b27';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(54, 54, W - 108, H - 108);
+
+  // Faint centered college logo watermark
+  if (logo) {
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.drawImage(logo, (W - 600) / 2, 540, 600, 600);
+    ctx.restore();
+  }
+
+  // Top center college logo
+  if (logo) {
+    ctx.drawImage(logo, (W - 220) / 2, 110, 220, 220);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Title
+  ctx.fillStyle = '#111827';
+  ctx.font = `700 48px ${FONT}`;
+  ctx.fillText('หนังสือรับรองดาวความดี', W / 2, 395);
+
+  ctx.fillStyle = '#374151';
+  ctx.font = `400 30px ${FONT}`;
+  ctx.fillText('หนังสือสำคัญฉบับนี้ให้ไว้เพื่อแสดงการรับรองว่า', W / 2, 470);
+
+  // Student Full Name (auto-fit if long)
+  const nameTxt = fullName(user.prefix, user.name);
+  let nameSize = 54;
+  ctx.font = `700 ${nameSize}px ${FONT}`;
+  while (ctx.measureText(nameTxt).width > W - 200 && nameSize > 34) {
+    nameSize -= 2;
+    ctx.font = `700 ${nameSize}px ${FONT}`;
+  }
+  ctx.fillStyle = '#111827';
+  ctx.fillText(nameTxt, W / 2, 575);
+
+  // Student details
+  ctx.fillStyle = '#1f2937';
+  ctx.font = `600 30px ${FONT}`;
+  if (user.student_id) ctx.fillText(`(รหัสนักศึกษา ${user.student_id})`, W / 2, 655);
+
+  ctx.fillStyle = '#374151';
+  ctx.font = `400 28px ${FONT}`;
+  const classDept = [
+    user.class_level ? `ระดับชั้น ${user.class_level}` : '',
+    user.department ? `สาขาวิชา${user.department}` : ''
+  ].filter(Boolean).join('  ');
+  if (classDept) ctx.fillText(classDept, W / 2, 712);
+  ctx.fillText('วิทยาลัยการอาชีพองครักษ์', W / 2, 766);
+  ctx.fillText('สังกัดสำนักงานคณะกรรมการการอาชีวศึกษา', W / 2, 818);
+
+  // Ornamental divider helper
+  const drawDivider = (y) => {
+    ctx.strokeStyle = '#c59b27';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(290, y); ctx.lineTo(W / 2 - 34, y);
+    ctx.moveTo(W / 2 + 34, y); ctx.lineTo(W - 290, y);
+    ctx.stroke();
+    ctx.fillStyle = '#c59b27';
+    ctx.font = `700 28px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('★', W / 2, y + 1);
+  };
+
+  drawDivider(895);
+
+  // Summary rows
+  const totalStars = Number(user.total_score || 0);
+  const drawStatRow = (y, label, val, unit, valColor) => {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1f2937';
+    ctx.font = `600 34px ${FONT}`;
+    ctx.fillText(label, 340, y);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = valColor;
+    ctx.font = `700 44px ${FONT}`;
+    ctx.fillText(String(val), 735, y - 2);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1f2937';
+    ctx.font = `600 34px ${FONT}`;
+    ctx.fillText(unit, 835, y);
+  };
+  drawStatRow(978, 'ได้รับดาวความดี', totalStars, 'ดวง', '#b45309');
+  drawStatRow(1058, 'ได้บันทึกความดี', approvedCount, 'ครั้ง', '#111827');
+
+  drawDivider(1135);
+
+  // System & Thai date
+  const now = new Date();
+  const thaiDate = `ออกให้ ณ วันที่ ${now.getDate()} ${THAI_MONTHS[now.getMonth()]} พ.ศ. ${now.getFullYear() + 543}`;
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#374151';
+  ctx.font = `600 28px ${FONT}`;
+  ctx.fillText('จากระบบบันทึกความดี OKRC D-ZONE', W / 2, 1235);
+  ctx.font = `400 28px ${FONT}`;
+  ctx.fillText(thaiDate, W / 2, 1295);
+
+  // Footer section
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6b7280';
+  ctx.font = `400 21px ${FONT}`;
+  ctx.fillText('เอกสารฉบับนี้ออกโดยระบบบันทึกความดีอัตโนมัติ OKRC D-ZONE', 100, 1475);
+
+  ctx.textAlign = 'right';
+  ctx.fillText(`พิมพ์ เวลา ${hh}:${mm} น.`, W - 100, 1475);
+
+  ctx.strokeStyle = '#c59b27';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(100, 1502); ctx.lineTo(W - 100, 1502);
+  ctx.stroke();
+
+  if (logo) ctx.drawImage(logo, 100, 1528, 110, 110);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#7c1d23';
+  ctx.font = `700 26px ${FONT}`;
+  ctx.fillText('วิทยาลัยการอาชีพองครักษ์', 232, 1556);
+  ctx.fillStyle = '#374151';
+  ctx.font = `400 22px ${FONT}`;
+  ctx.fillText('สังกัดสำนักงานคณะกรรมการการอาชีวศึกษา', 232, 1592);
+  ctx.fillStyle = '#6b7280';
+  ctx.font = `400 20px ${FONT}`;
+  ctx.fillText('https://dee.ongkharak.ac.th', 232, 1624);
+
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('ไม่สามารถสร้างไฟล์ภาพได้');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `OKRC-D-ZONE-หนังสือรับรอง-${user.student_id || user.id}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 /* ---------- Auth ---------- */
 function mountGoogleButton(el) {
   if (!el) return;
@@ -563,10 +737,22 @@ async function vMine() {
   if (me.role === 'admin') { location.hash = '#/admin'; return; }
   loading();
   const d = await api('mine');
-  view(`<h2>ประวัติการบันทึกความดี</h2>
+  const approvedCount = d.deeds.filter((x) => x.status === 'approved').length;
+  view(`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+      <h2 style="margin:0">ประวัติการบันทึกความดี</h2>
+      <button type="button" class="btn small" id="dl-cert">ดาวน์โหลดหนังสือรับรอง</button>
+    </div>
     <div class="stats"><div class="stat"><b>★ ${esc(d.user.total_score)}</b>ดาวสะสมทั้งหมด</div>
-    <div class="stat"><b>${d.deeds.filter((x) => x.status === 'approved').length}</b>รายการที่อนุมัติแล้ว</div></div>
+    <div class="stat"><b>${approvedCount}</b>รายการที่อนุมัติแล้ว</div></div>
     ${d.deeds.length ? d.deeds.map(mineRow).join('') : '<div class="card empty">ยังไม่มีรายการบันทึกความดี <a href="#/submit">บันทึกความดี</a></div>'}`);
+  $('#dl-cert').onclick = async () => {
+    const btn = $('#dl-cert'); btn.disabled = true;
+    try {
+      await downloadCertificate(d.user, approvedCount);
+      toast('ดาวน์โหลดหนังสือรับรองเรียบร้อยแล้ว');
+    } catch (e) { toast(e.message); }
+    btn.disabled = false;
+  };
   document.querySelectorAll('[data-edit-deed]').forEach((b) => b.onclick = () => {
     const id = Number(b.closest('.deed-row').dataset.id);
     const deed = d.deeds.find((x) => Number(x.id) === id);
@@ -656,9 +842,24 @@ function vProfile() {
       </div>
       <p style="margin-top:20px"><button class="btn" id="pgo" style="width:100%">บันทึกข้อมูล</button></p>
     </form>
+    ${!firstTime ? `<div class="card" style="max-width:560px;margin:0 auto 16px">
+      <button type="button" class="btn accent" id="pf-cert" style="width:100%">ดาวน์โหลดหนังสือรับรองดาวความดี (PNG)</button>
+    </div>` : ''}
     <div class="card" style="max-width:560px;margin:0 auto">
       <button class="btn bad ghost" id="logout" style="width:100%">ออกจากระบบ</button>
     </div>`);
+
+  const pfCert = $('#pf-cert');
+  if (pfCert) pfCert.onclick = async () => {
+    pfCert.disabled = true;
+    try {
+      const d = await api('mine');
+      const approvedCount = d.deeds.filter((x) => x.status === 'approved').length;
+      await downloadCertificate(d.user, approvedCount);
+      toast('ดาวน์โหลดหนังสือรับรองเรียบร้อยแล้ว');
+    } catch (e) { toast(e.message); }
+    pfCert.disabled = false;
+  };
 
   const saveProfileDraft = () => {
     draftJson.set(pKey, {
