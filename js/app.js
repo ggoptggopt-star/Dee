@@ -308,7 +308,7 @@ async function vSubmit() {
       <textarea id="detail" name="detail" maxlength="2000" required>${esc(saved.detail || '')}</textarea>
       <label for="d">วันที่ดำเนินการ</label>
       <input type="date" id="d" name="done_date" max="${today}" value="${esc(initDate)}" required>
-      <label for="img">ภาพหลักฐาน</label>
+      <label for="img">ภาพหลักฐาน *</label>
       <input type="file" id="img" name="image" accept="image/*">
       <img id="pv" class="preview" alt="" hidden>
       <p id="rmimg-wrap" style="margin-top:8px" hidden><button type="button" class="btn ghost small" id="rmimg">ลบภาพที่เลือก</button></p>
@@ -394,13 +394,18 @@ async function vSubmit() {
   };
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
+    if (!compressedImg) {
+      toast('กรุณาแนบภาพหลักฐานการทำความดี');
+      $('#img').focus();
+      return;
+    }
     const btn = $('#go'); btn.disabled = true;
     try {
       const fd = new FormData();
       fd.append('topic_id', $('#topic').value);
       fd.append('detail', $('#detail').value);
       fd.append('done_date', $('#d').value);
-      if (compressedImg) fd.append('image', compressedImg, 'photo.jpg');
+      fd.append('image', compressedImg, 'photo.jpg');
       await api('submit', {form: fd});
       draftJson.del(dKey);
       draftBlob.del(bKey);

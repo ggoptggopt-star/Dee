@@ -303,16 +303,16 @@ case 'submit': {
     $s->execute([$u['id']]);
     if ($s->fetchColumn() >= MAX_SUBMIT_PER_DAY) out(['error' => 'ส่งรายการครบจำนวนที่กำหนดสำหรับวันนี้แล้ว (' . MAX_SUBMIT_PER_DAY . ' รายการ/วัน)'], 429);
 
-    $image = null;
-    if (!empty($_FILES['image']['name']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
-        $f = $_FILES['image'];
-        if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > MAX_UPLOAD_BYTES) out(['error' => 'ไม่สามารถอัปโหลดภาพหลักฐานได้'], 422);
-        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
-        $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
-        if (!$ext) out(['error' => 'รองรับเฉพาะ JPG, PNG, WebP'], 422);
-        $image = bin2hex(random_bytes(12)) . '.' . $ext;
-        if (!move_uploaded_file($f['tmp_name'], __DIR__ . '/uploads/' . $image)) out(['error' => 'อัปโหลดรูปไม่สำเร็จ'], 500);
+    if (empty($_FILES['image']['name']) || $_FILES['image']['error'] === UPLOAD_ERR_NO_FILE) {
+        out(['error' => 'กรุณาแนบภาพหลักฐานการทำความดี'], 422);
     }
+    $f = $_FILES['image'];
+    if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > MAX_UPLOAD_BYTES) out(['error' => 'ไม่สามารถอัปโหลดภาพหลักฐานได้'], 422);
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
+    if (!$ext) out(['error' => 'รองรับเฉพาะ JPG, PNG, WebP'], 422);
+    $image = bin2hex(random_bytes(12)) . '.' . $ext;
+    if (!move_uploaded_file($f['tmp_name'], __DIR__ . '/uploads/' . $image)) out(['error' => 'อัปโหลดรูปไม่สำเร็จ'], 500);
     $s = db()->prepare('INSERT INTO deeds (user_id,topic_id,title,detail,done_date,image,expected_stars) VALUES (?,?,?,?,?,?,?)');
     $s->execute([$u['id'], $topic['id'], $topic['title'], $detail, $date, $image, max(1, (int)$topic['stars'])]);
     out(['ok' => true]);
