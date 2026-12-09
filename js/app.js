@@ -6,6 +6,13 @@ const fullName = (p, n) => `${p || ''}${n || ''}`.trim();
 const STATUS = {pending:'รอการตรวจสอบ', revision:'รอแก้ไข', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ'};
 const PREFIXES = ['นาย', 'นางสาว', 'นาง'];
 const LEVELS = ['ปวช.1', 'ปวช.2', 'ปวช.3', 'ปวส.1', 'ปวส.2'];
+const REV_PRESETS = [
+  'ภาพหลักฐานไม่ชัดเจน',
+  'ภาพไม่ตรงกับหัวข้อที่เลือก',
+  'รายละเอียดน้อยเกินไป กรุณาอธิบายเพิ่มเติม',
+  'หัวข้อไม่ตรงกับกิจกรรมที่ทำ',
+  'วันที่ดำเนินการไม่ถูกต้อง'
+];
 
 let me = null, cfg = {client_id:''};
 
@@ -434,10 +441,17 @@ function deedCard(d, admin) {
     ${d.status === 'approved' ? `<div class="score">★ ได้รับ ${d.score} ดาว</div>` : (d.status === 'pending' ? `<div class="muted">★ ${stars} ดาวเมื่ออนุมัติ</div>` : '')}
     ${d.admin_comment ? `<div class="comment">หมายเหตุ: ${esc(d.admin_comment)}</div>` : ''}
     ${admin ? `<div class="review">
-        <input type="text" maxlength="300" value="${esc(d.admin_comment)}" placeholder="หมายเหตุ (บังคับเมื่อสั่งแก้ไข)">
         <button class="btn small" data-act="approved">อนุมัติ (★ +${stars})</button>
-        <button class="btn small warn" data-act="revision">ส่งกลับแก้ไข</button>
-        <button class="btn small bad" data-act="rejected">ไม่อนุมัติ</button></div>`
+        <button class="btn small warn" data-open-rev>ส่งกลับแก้ไข</button>
+        <button class="btn small bad" data-act="rejected">ไม่อนุมัติ</button>
+        <div class="rev-box" hidden>
+          <div class="rev-chips">${REV_PRESETS.map((p) => `<button type="button" class="rev-chip">${esc(p)}</button>`).join('')}</div>
+          <input type="text" class="rev-input" maxlength="300" value="${esc(d.admin_comment)}" placeholder="เลือกเหตุผลด้านบน หรือพิมพ์หมายเหตุเอง...">
+          <div class="rev-box-acts">
+            <button type="button" class="btn small warn" data-act="revision">ยืนยันส่งกลับแก้ไข</button>
+            <button type="button" class="btn ghost small" data-close-rev>ยกเลิก</button>
+          </div>
+        </div></div>`
       : (d.status === 'revision'
         ? '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-edit-deed>แก้ไขและส่งใหม่</button><button class="btn ghost small" data-del>ลบรายการ</button></div>'
         : (d.status === 'pending' ? '<div><button class="btn ghost small" data-del>ลบรายการ</button></div>' : ''))}
@@ -866,15 +880,34 @@ async function vAdmin(mode = 'review') {
       <div class="grid two">${list.length ? list.map((x) => deedCard(x, true)).join('') : '<div class="empty">ไม่มีรายการ</div>'}</div>`);
     bindMode();
     document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; draw(); });
+    document.querySelectorAll('[data-open-rev]').forEach((b) => b.onclick = () => {
+      const box = b.closest('.review').querySelector('.rev-box');
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.querySelector('.rev-input').focus();
+    });
+    document.querySelectorAll('[data-close-rev]').forEach((b) => b.onclick = () => {
+      b.closest('.rev-box').hidden = true;
+    });
+    document.querySelectorAll('.rev-chip').forEach((chip) => chip.onclick = () => {
+      const box = chip.closest('.rev-box'), inp = box.querySelector('.rev-input');
+      const txt = chip.textContent.trim();
+      const parts = inp.value.split(' / ').map((s) => s.trim()).filter(Boolean);
+      const idx = parts.indexOf(txt);
+      if (idx >= 0) { parts.splice(idx, 1); chip.classList.remove('on'); }
+      else { parts.push(txt); chip.classList.add('on'); }
+      inp.value = parts.join(' / ').slice(0, 300);
+      inp.focus();
+    });
     document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
-      const card = b.closest('.deed'), cm = card.querySelector('.review input');
-      if (b.dataset.act === 'revision' && !cm.value.trim()) {
-        toast('กรุณาระบุหมายเหตุสิ่งที่ต้องแก้ไข');
-        cm.focus();
+      const card = b.closest('.deed'), inp = card.querySelector('.rev-input');
+      const comment = b.dataset.act === 'revision' ? inp.value.trim() : '';
+      if (b.dataset.act === 'revision' && !comment) {
+        toast('กรุณาเลือกหรือพิมพ์หมายเหตุสิ่งที่ต้องแก้ไข');
+        inp.focus();
         return;
       }
       try {
-        const res = await api('review', {json:{id: card.dataset.id, status: b.dataset.act, comment: cm.value}});
+        const res = await api('review', {json:{id: card.dataset.id, status: b.dataset.act, comment}});
         const msg = b.dataset.act === 'approved' ? `อนุมัติแล้ว (+${res.stars} ดาว)` : (b.dataset.act === 'revision' ? 'ส่งกลับให้นักเรียนแก้ไขแล้ว' : 'บันทึกผลการประเมินเรียบร้อยแล้ว');
         toast(msg);
         vAdmin('review');

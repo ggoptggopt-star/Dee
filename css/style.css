@@ -135,6 +135,11 @@ textarea{min-height:110px;resize:vertical}
 .score{font-weight:700;color:var(--accent);font-size:1.1rem}
 .comment{background:var(--primary-l);border-radius:10px;padding:8px 12px;font-size:.93rem}
 .review{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px dashed var(--line);padding-top:12px}
+.rev-box{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px;margin-top:4px}
+.rev-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rev-chip{border:1px solid var(--line);background:#fff;color:var(--text);font:inherit;font-size:.84rem;padding:4px 12px;border-radius:999px;cursor:pointer;transition:all .15s}
+.rev-chip:hover,.rev-chip.on{border-color:var(--primary);background:var(--primary-l);color:var(--primary-d);font-weight:600}
+.rev-box-acts{display:flex;gap:8px;flex-wrap:wrap}
 .review input[type=number]{width:84px}
 .review input[type=text]{flex:1;min-width:160px}
 .tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
