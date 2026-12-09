@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate = (d) => new Date(String(d).replace(' ', 'T')).toLocaleDateString('th-TH', {day:'numeric', month:'short', year:'numeric'});
 const fullName = (p, n) => `${p || ''}${n || ''}`.trim();
-const STATUS = {pending:'รอการตรวจสอบ', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ'};
+const STATUS = {pending:'รอการตรวจสอบ', revision:'รอแก้ไข', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ'};
 const PREFIXES = ['นาย', 'นางสาว', 'นาง'];
 const LEVELS = ['ปวช.1', 'ปวช.2', 'ปวช.3', 'ปวส.1', 'ปวส.2'];
 
@@ -434,11 +434,91 @@ function deedCard(d, admin) {
     ${d.status === 'approved' ? `<div class="score">★ ได้รับ ${d.score} ดาว</div>` : (d.status === 'pending' ? `<div class="muted">★ ${stars} ดาวเมื่ออนุมัติ</div>` : '')}
     ${d.admin_comment ? `<div class="comment">หมายเหตุ: ${esc(d.admin_comment)}</div>` : ''}
     ${admin ? `<div class="review">
-        <input type="text" maxlength="300" value="${esc(d.admin_comment)}" placeholder="หมายเหตุ (ถ้ามี)">
+        <input type="text" maxlength="300" value="${esc(d.admin_comment)}" placeholder="หมายเหตุ (บังคับเมื่อสั่งแก้ไข)">
         <button class="btn small" data-act="approved">อนุมัติ (★ +${stars})</button>
+        <button class="btn small warn" data-act="revision">ส่งกลับแก้ไข</button>
         <button class="btn small bad" data-act="rejected">ไม่อนุมัติ</button></div>`
-      : (d.status === 'pending' ? '<div><button class="btn ghost small" data-del>ลบรายการ</button></div>' : '')}
+      : (d.status === 'revision'
+        ? '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-edit-deed>แก้ไขและส่งใหม่</button><button class="btn ghost small" data-del>ลบรายการ</button></div>'
+        : (d.status === 'pending' ? '<div><button class="btn ghost small" data-del>ลบรายการ</button></div>' : ''))}
   </div>`;
+}
+
+async function vEditDeed(deed) {
+  loading();
+  const td = await api('topics');
+  const topics = td.topics || [];
+  const specials = topics.filter((t) => Number(t.is_special) === 1);
+  const regulars = topics.filter((t) => Number(t.is_special) === 0);
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const initTopicId = String(deed.topic_id || '');
+  let compressedImg = null;
+
+  const optHtml = (list) => list.map((t) =>
+    `<option value="${t.id}" data-stars="${t.stars}" data-special="${t.is_special}"${String(t.id) === initTopicId ? ' selected' : ''}>${esc(t.title)} (★ ${t.stars} ดาว)</option>`
+  ).join('');
+
+  view(`<h2>แก้ไขบันทึกความดี</h2>
+    ${deed.admin_comment ? `<div class="notice">หมายเหตุจากผู้ดูแลระบบ: ${esc(deed.admin_comment)}</div>` : ''}
+    <form class="card" id="ef">
+      <label for="etopic">หัวข้อการทำความดี</label>
+      <select id="etopic" name="topic_id" required>
+        <option value="">-- เลือกหัวข้อการทำความดี --</option>
+        ${specials.length ? `<optgroup label="★ กิจกรรมพิเศษ">${optHtml(specials)}</optgroup>` : ''}
+        ${regulars.length ? `<optgroup label="หัวข้อการทำความดีทั่วไป">${optHtml(regulars)}</optgroup>` : ''}
+      </select>
+      <div id="estar-info"></div>
+      <label for="edetail">รายละเอียด</label>
+      <textarea id="edetail" name="detail" maxlength="2000" required>${esc(deed.detail)}</textarea>
+      <label for="ed">วันที่ดำเนินการ</label>
+      <input type="date" id="ed" name="done_date" max="${today}" value="${esc(deed.done_date)}" required>
+      <label for="eimg">ภาพหลักฐาน (เลือกใหม่หากต้องการเปลี่ยนรูป)</label>
+      <input type="file" id="eimg" name="image" accept="image/*">
+      ${deed.image ? `<img id="epv" class="preview" src="uploads/${esc(deed.image)}" alt="ภาพหลักฐาน">` : '<img id="epv" class="preview" alt="" hidden>'}
+      <p style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn" id="ego">บันทึกและส่งตรวจใหม่</button>
+        <button type="button" class="btn ghost" id="ecancel">ยกเลิก</button>
+      </p>
+    </form>`);
+
+  const updateStar = () => {
+    const sel = $('#etopic'), opt = sel.options[sel.selectedIndex], info = $('#estar-info');
+    if (opt && opt.value) {
+      const sp = Number(opt.dataset.special) === 1;
+      info.innerHTML = `<span class="star-pill">★ ${sp ? 'กิจกรรมพิเศษ · ' : ''}รับ ${esc(opt.dataset.stars)} ดาวเมื่ออนุมัติ</span>`;
+    } else info.innerHTML = '';
+  };
+  $('#etopic').addEventListener('change', updateStar);
+  updateStar();
+
+  $('#ecancel').onclick = () => vMine();
+  $('#eimg').onchange = async (e) => {
+    const f = e.target.files[0], pv = $('#epv');
+    compressedImg = null;
+    if (!f) return;
+    try {
+      compressedImg = await compressImage(f, {maxSide: 1600, quality: 0.82, maxBytes: 1200000});
+      pv.src = URL.createObjectURL(compressedImg);
+      pv.hidden = false;
+    } catch (err) { toast(err.message); e.target.value = ''; }
+  };
+  $('#ef').onsubmit = async (e) => {
+    e.preventDefault();
+    if (!deed.image && !compressedImg) { toast('กรุณาแนบภาพหลักฐานการทำความดี'); return; }
+    const btn = $('#ego'); btn.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append('id', String(deed.id));
+      fd.append('topic_id', $('#etopic').value);
+      fd.append('detail', $('#edetail').value);
+      fd.append('done_date', $('#ed').value);
+      if (compressedImg) fd.append('image', compressedImg, 'photo.jpg');
+      await api('resubmit', {form: fd});
+      toast('ส่งข้อมูลที่แก้ไขเรียบร้อยแล้ว อยู่ระหว่างรอการตรวจสอบ');
+      vMine();
+    } catch (err) { toast(err.message); btn.disabled = false; }
+  };
 }
 
 async function vMine() {
@@ -449,6 +529,11 @@ async function vMine() {
     <div class="stats"><div class="stat"><b>★ ${esc(d.user.total_score)}</b>ดาวสะสมทั้งหมด</div>
     <div class="stat"><b>${d.deeds.filter((x) => x.status === 'approved').length}</b>รายการที่อนุมัติแล้ว</div></div>
     ${d.deeds.length ? d.deeds.map((x) => deedCard(x, false)).join('') : '<div class="card empty">ยังไม่มีรายการบันทึกความดี <a href="#/submit">บันทึกความดี</a></div>'}`);
+  document.querySelectorAll('[data-edit-deed]').forEach((b) => b.onclick = () => {
+    const id = Number(b.closest('.deed').dataset.id);
+    const deed = d.deeds.find((x) => Number(x.id) === id);
+    if (deed) vEditDeed(deed);
+  });
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
     if (!confirm('ยืนยันการลบรายการนี้หรือไม่')) return;
     await api('delete', {json:{id: b.closest('.deed').dataset.id}}); vMine();
@@ -750,17 +835,24 @@ async function vAdmin(mode = 'review') {
   const draw = () => {
     const list = d.deeds.filter((x) => tab === 'all' || x.status === tab);
     const n = d.deeds.filter((x) => x.status === 'pending').length;
+    const rev = d.deeds.filter((x) => x.status === 'revision').length;
     view(`${headerHtml('review')}
-      <div class="tabs">${[['pending', `รอการตรวจสอบ (${n})`], ['approved', 'อนุมัติแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['all', 'ทั้งหมด']]
+      <div class="tabs">${[['pending', `รอการตรวจสอบ (${n})`], ['revision', `รอแก้ไข (${rev})`], ['approved', 'อนุมัติแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['all', 'ทั้งหมด']]
         .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="grid two">${list.length ? list.map((x) => deedCard(x, true)).join('') : '<div class="empty">ไม่มีรายการ</div>'}</div>`);
     bindMode();
     document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; draw(); });
     document.querySelectorAll('[data-act]').forEach((b) => b.onclick = async () => {
       const card = b.closest('.deed'), cm = card.querySelector('.review input');
+      if (b.dataset.act === 'revision' && !cm.value.trim()) {
+        toast('กรุณาระบุหมายเหตุสิ่งที่ต้องแก้ไข');
+        cm.focus();
+        return;
+      }
       try {
         const res = await api('review', {json:{id: card.dataset.id, status: b.dataset.act, comment: cm.value}});
-        toast(b.dataset.act === 'approved' ? `อนุมัติแล้ว (+${res.stars} ดาว)` : 'บันทึกผลการประเมินเรียบร้อยแล้ว');
+        const msg = b.dataset.act === 'approved' ? `อนุมัติแล้ว (+${res.stars} ดาว)` : (b.dataset.act === 'revision' ? 'ส่งกลับให้นักเรียนแก้ไขแล้ว' : 'บันทึกผลการประเมินเรียบร้อยแล้ว');
+        toast(msg);
         vAdmin('review');
       } catch (e) { toast(e.message); }
     });

@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS deeds (
   detail TEXT NOT NULL,
   done_date DATE NOT NULL,
   image VARCHAR(255) NULL,
-  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','revision','approved','rejected') NOT NULL DEFAULT 'pending',
   score TINYINT UNSIGNED NOT NULL DEFAULT 0,
   expected_stars TINYINT UNSIGNED NOT NULL DEFAULT 1,
   admin_comment VARCHAR(300) NOT NULL DEFAULT '',

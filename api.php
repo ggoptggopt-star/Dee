@@ -101,6 +101,10 @@ function ensure_topics_schema(PDO $pdo): void {
     if (!$cols2) {
         $pdo->exec("ALTER TABLE deeds ADD COLUMN expected_stars TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER score");
     }
+    $stCol = $pdo->query("SHOW COLUMNS FROM deeds LIKE 'status'")->fetch();
+    if ($stCol && !str_contains((string)($stCol['Type'] ?? ''), "'revision'")) {
+        $pdo->exec("ALTER TABLE deeds MODIFY COLUMN status ENUM('pending','revision','approved','rejected') NOT NULL DEFAULT 'pending'");
+    }
     if ((int)$pdo->query("SELECT COUNT(*) FROM topics")->fetchColumn() === 0) {
         $ins = $pdo->prepare("INSERT INTO topics (title,stars,is_special,is_active,sort_order) VALUES (?,1,0,1,?)");
         foreach (DEFAULT_TOPICS as $i => $t) {
@@ -328,9 +332,51 @@ case 'mine': {
 
 case 'delete': {
     $u = need_user();
-    $s = db()->prepare("DELETE FROM deeds WHERE id=? AND user_id=? AND status='pending'");
+    $s = db()->prepare("DELETE FROM deeds WHERE id=? AND user_id=? AND status IN ('pending','revision')");
     $s->execute([(int)($in['id'] ?? 0), $u['id']]);
     out(['ok' => $s->rowCount() > 0]);
+}
+
+case 'resubmit': {
+    $u = need_user();
+    $id = (int)($_POST['id'] ?? 0);
+    $cur = db()->prepare("SELECT id,image,status FROM deeds WHERE id=? AND user_id=?");
+    $cur->execute([$id, $u['id']]);
+    $row = $cur->fetch();
+    if (!$row || $row['status'] !== 'revision') out(['error' => 'รายการนี้ไม่สามารถแก้ไขได้'], 403);
+
+    $topicId = (int)($_POST['topic_id'] ?? 0);
+    $st = db()->prepare('SELECT id,title,stars FROM topics WHERE id=? AND is_active=1');
+    $st->execute([$topicId]);
+    $topic = $st->fetch();
+    if (!$topic) out(['error' => 'กรุณาเลือกหัวข้อความดี'], 422);
+
+    $detail = trim((string)($_POST['detail'] ?? ''));
+    $date = (string)($_POST['done_date'] ?? '');
+    if ($detail === '' || mb_strlen($detail) > 2000) out(['error' => 'กรุณากรอกรายละเอียด (ไม่เกิน 2000 ตัวอักษร)'], 422);
+    $dt = DateTime::createFromFormat('!Y-m-d', $date);
+    if (!$dt || $dt->format('Y-m-d') !== $date || $dt > new DateTime('today')) out(['error' => 'วันที่ไม่ถูกต้อง'], 422);
+
+    $image = $row['image'];
+    if (!empty($_FILES['image']['name']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $f = $_FILES['image'];
+        if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > MAX_UPLOAD_BYTES) out(['error' => 'ไม่สามารถอัปโหลดภาพหลักฐานได้'], 422);
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+        $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
+        if (!$ext) out(['error' => 'รองรับเฉพาะ JPG, PNG, WebP'], 422);
+        $newImg = bin2hex(random_bytes(12)) . '.' . $ext;
+        if (!move_uploaded_file($f['tmp_name'], __DIR__ . '/uploads/' . $newImg)) out(['error' => 'อัปโหลดรูปไม่สำเร็จ'], 500);
+        if (!empty($image)) {
+            $old = __DIR__ . '/uploads/' . $image;
+            if (is_file($old)) @unlink($old);
+        }
+        $image = $newImg;
+    }
+    if (empty($image)) out(['error' => 'กรุณาแนบภาพหลักฐานการทำความดี'], 422);
+
+    $s = db()->prepare("UPDATE deeds SET topic_id=?,title=?,detail=?,done_date=?,image=?,expected_stars=?,status='pending',score=0 WHERE id=? AND user_id=?");
+    $s->execute([$topic['id'], $topic['title'], $detail, $date, $image, max(1, (int)$topic['stars']), $id, $u['id']]);
+    out(['ok' => true]);
 }
 
 case 'board': {
@@ -348,11 +394,11 @@ case 'board': {
 
 case 'admin_list': {
     need_admin();
-    $s = db()->query('SELECT d.id,d.topic_id,d.title,d.detail,d.done_date,d.image,d.status,d.score,d.expected_stars,d.admin_comment,d.created_at,
+    $s = db()->query("SELECT d.id,d.topic_id,d.title,d.detail,d.done_date,d.image,d.status,d.score,d.expected_stars,d.admin_comment,d.created_at,
         COALESCE(t.is_special,0) AS is_special,
         u.prefix AS user_prefix,u.name AS user_name,u.email AS user_email,u.student_id,u.class_level,u.department,u.phone
         FROM deeds d JOIN users u ON u.id=d.user_id LEFT JOIN topics t ON t.id=d.topic_id
-        ORDER BY (d.status="pending") DESC, d.id DESC LIMIT 200');
+        ORDER BY FIELD(d.status,'pending','revision','approved','rejected'), d.id DESC LIMIT 200");
     out(['deeds' => $s->fetchAll()]);
 }
 
@@ -361,7 +407,8 @@ case 'review': {
     $id = (int)($in['id'] ?? 0);
     $status = $in['status'] ?? '';
     $comment = mb_substr(trim((string)($in['comment'] ?? '')), 0, 300);
-    if (!in_array($status, ['approved', 'rejected'], true)) out(['error' => 'สถานะไม่ถูกต้อง'], 422);
+    if (!in_array($status, ['approved', 'revision', 'rejected'], true)) out(['error' => 'สถานะไม่ถูกต้อง'], 422);
+    if ($status === 'revision' && $comment === '') out(['error' => 'กรุณาระบุหมายเหตุสิ่งที่ต้องแก้ไข'], 422);
 
     $pdo = db();
     $pdo->beginTransaction();
